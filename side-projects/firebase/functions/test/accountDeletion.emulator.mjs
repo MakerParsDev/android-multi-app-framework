@@ -30,6 +30,8 @@ const retainedUid = "synthetic-retained-owner-878";
 const retainedEmail = "synthetic-retained-878@example.invalid";
 const retryUid = "synthetic-retry-owner-878";
 const retryEmail = "synthetic-retry-878@example.invalid";
+const gateUid = "synthetic-quiescence-owner-878";
+const gateEmail = "synthetic-quiescence-878@example.invalid";
 
 
 async function seedSyntheticAccounts() {
@@ -37,7 +39,10 @@ async function seedSyntheticAccounts() {
   await auth.createUser({ uid: otherUid, email: "synthetic-other-878@example.invalid" });
   await auth.createUser({ uid: retainedUid, email: retainedEmail });
   await auth.createUser({ uid: retryUid, email: retryEmail });
+  await auth.createUser({ uid: gateUid, email: gateEmail });
   const writes = [
+    db.collection("user_messages").doc("gate").set({ userId: gateUid, message: "quiescence fixture" }),
+    db.collection("purchase_verifications").doc("gate").set({ uid: gateUid, status: "test" }),
     db.collection("user_messages").doc("owner-a").set({ userId: ownerUid, message: "fixture A" }),
     db.collection("user_messages").doc("owner-b").set({ userId: ownerUid, message: "fixture B" }),
     db.collection("user_messages").doc("other").set({ userId: otherUid, message: "other user" }),
@@ -62,6 +67,8 @@ async function rehearseDeletion({
   retentionBasis,
   retentionUntil,
   failAfterMessageDeletes,
+  quiescenceConfirmed,
+  beforeFinalInventory,
 }) {
   // Fail-closed preflight BEFORE any query, purchase change or Auth deletion.
   if (!ownerVerified || !crossAppScopeConfirmed || !verifiedEmail || !verifiedUid) {
@@ -80,6 +87,10 @@ async function rehearseDeletion({
   }
   const user = await auth.getUserByEmail(verifiedEmail);
   if (user.uid !== verifiedUid) throw new Error("resolved UID did not match verified scope");
+  if (!user.disabled) throw new Error("account must be disabled before erasure");
+  // The emulator cannot establish production ID-token expiry or drained writes.
+  // This explicit test input represents the operator's confirmed quiescence gate.
+  if (quiescenceConfirmed !== true) throw new Error("confirmed quiescence required");
 
   const messages = await db.collection("user_messages").where("userId", "==", user.uid).get();
   const purchases = await db.collection("purchase_verifications").where("uid", "==", user.uid).get();
@@ -100,10 +111,24 @@ async function rehearseDeletion({
   } else {
     order.push("purchase-retained");
   }
+  // Test-only injection representing a late write; never a production fence.
+  if (beforeFinalInventory) await beforeFinalInventory();
+  const remainingMessages = await db.collection("user_messages").where("userId", "==", user.uid).get();
+  const remainingPurchases = await db.collection("purchase_verifications").where("uid", "==", user.uid).get();
+  if (!remainingMessages.empty || (purchaseDisposition === "erase" && !remainingPurchases.empty)) {
+    throw new Error("eligible records remain; preserve disabled Auth for retry");
+  }
   // Deliberately never guess devices/{installationId} from an Auth UID.
   await auth.deleteUser(user.uid);
   order.push("auth-last");
   return { uid: user.uid, order };
+}
+
+// Test-only preparation of explicitly verified synthetic accounts. Do not
+// repeat revocation on a retry: production confirmation must follow revocation.
+async function disableSyntheticAccount(uid) {
+  await auth.updateUser(uid, { disabled: true });
+  await auth.revokeRefreshTokens(uid);
 }
 
 before(async () => {
@@ -128,17 +153,53 @@ test("operator rehearsal refuses missing identity, scope or retention decision",
     await assert.rejects(rehearseDeletion(input));
   }
   assert.equal((await auth.getUser(ownerUid)).uid, ownerUid);
+  assert.equal((await auth.getUser(ownerUid)).disabled, false);
   assert.equal((await db.collection("user_messages").where("userId", "==", ownerUid).get()).size, 2);
   assert.equal((await db.collection("purchase_verifications").where("uid", "==", ownerUid).get()).size, 1);
 });
 
+test("operator rehearsal refuses an active account even with claimed quiescence", async () => {
+  const request = {
+    verifiedEmail: gateEmail,
+    verifiedUid: gateUid,
+    ownerVerified: true,
+    crossAppScopeConfirmed: true,
+    purchaseDisposition: "erase",
+    quiescenceConfirmed: true,
+  };
+  await assert.rejects(rehearseDeletion(request), /disabled/);
+  assert.equal((await auth.getUser(gateUid)).disabled, false);
+  assert.equal((await db.collection("user_messages").where("userId", "==", gateUid).get()).size, 1);
+  assert.equal((await db.collection("purchase_verifications").where("uid", "==", gateUid).get()).size, 1);
+});
+
+test("disabled account still requires explicit quiescence confirmation before erasure", async () => {
+  await disableSyntheticAccount(gateUid);
+  const request = {
+    verifiedEmail: gateEmail,
+    verifiedUid: gateUid,
+    ownerVerified: true,
+    crossAppScopeConfirmed: true,
+    purchaseDisposition: "erase",
+  };
+  await assert.rejects(rehearseDeletion(request), /quiescence/);
+  assert.equal((await auth.getUser(gateUid)).disabled, true);
+  assert.equal((await db.collection("user_messages").where("userId", "==", gateUid).get()).size, 1);
+  assert.equal((await db.collection("purchase_verifications").where("uid", "==", gateUid).get()).size, 1);
+  const result = await rehearseDeletion({ ...request, quiescenceConfirmed: true });
+  assert.deepEqual(result.order, ["message", "purchase", "auth-last"]);
+  await assert.rejects(auth.getUser(gateUid), (error) => error.code === "auth/user-not-found");
+});
+
 test("verified synthetic requester erases scoped data BEFORE Auth, preserves unrelated records", async () => {
+  await disableSyntheticAccount(ownerUid);
   const result = await rehearseDeletion({
     verifiedEmail: ownerEmail,
     verifiedUid: ownerUid,
     ownerVerified: true,
     crossAppScopeConfirmed: true,
     purchaseDisposition: "erase",
+    quiescenceConfirmed: true,
   });
   assert.equal(result.uid, ownerUid);
   assert.deepEqual(result.order, ["message", "message", "purchase", "auth-last"]);
@@ -152,6 +213,7 @@ test("verified synthetic requester erases scoped data BEFORE Auth, preserves unr
 });
 
 test("documented purchase retention preserves the hold while Auth is deleted last", async () => {
+  await disableSyntheticAccount(retainedUid);
   // The hold values are synthetic fixtures, NOT a real retention law or term.
   const result = await rehearseDeletion({
     verifiedEmail: retainedEmail,
@@ -161,6 +223,7 @@ test("documented purchase retention preserves the hold while Auth is deleted las
     purchaseDisposition: "documented-retention",
     retentionBasis: "synthetic fixture: pending statutory accounting review",
     retentionUntil: "2099-01-01",
+    quiescenceConfirmed: true,
   });
   assert.equal(result.uid, retainedUid);
   assert.deepEqual(result.order, ["message", "purchase-retained", "auth-last"]);
@@ -172,13 +235,15 @@ test("documented purchase retention preserves the hold while Auth is deleted las
   assert.equal((await db.collection("devices").doc("not-linked").get()).exists, true);
 });
 
-test("partial Firestore failure preserves Auth and retry safely resumes scoped deletion", async () => {
+test("partial Firestore failure preserves disabled Auth and retry safely resumes scoped deletion", async () => {
+  await disableSyntheticAccount(retryUid);
   const request = {
     verifiedEmail: retryEmail,
     verifiedUid: retryUid,
     ownerVerified: true,
     crossAppScopeConfirmed: true,
     purchaseDisposition: "erase",
+    quiescenceConfirmed: true,
   };
   await assert.rejects(
     rehearseDeletion({ ...request, failAfterMessageDeletes: 1 }),
@@ -186,6 +251,7 @@ test("partial Firestore failure preserves Auth and retry safely resumes scoped d
   );
   // One message was erased; remaining records and the Auth identity survive.
   assert.equal((await auth.getUser(retryUid)).uid, retryUid);
+  assert.equal((await auth.getUser(retryUid)).disabled, true);
   assert.equal((await db.collection("user_messages").where("userId", "==", retryUid).get()).size, 1);
   assert.equal((await db.collection("purchase_verifications").where("uid", "==", retryUid).get()).size, 1);
   assert.equal((await auth.getUser(otherUid)).uid, otherUid);
@@ -199,4 +265,30 @@ test("partial Firestore failure preserves Auth and retry safely resumes scoped d
   assert.equal((await db.collection("user_messages").where("userId", "==", otherUid).get()).size, 1);
   assert.equal((await db.collection("purchase_verifications").where("uid", "==", otherUid).get()).size, 1);
   assert.equal((await db.collection("devices").doc("not-linked").get()).exists, true);
+});
+
+test("late scoped write blocks Auth deletion until inventory is empty", async () => {
+  const uid = "synthetic-late-write-878";
+  const email = "synthetic-late-write-878@example.invalid";
+  await auth.createUser({ uid, email });
+  await disableSyntheticAccount(uid);
+  const request = {
+    verifiedEmail: email,
+    verifiedUid: uid,
+    ownerVerified: true,
+    crossAppScopeConfirmed: true,
+    purchaseDisposition: "erase",
+    quiescenceConfirmed: true,
+  };
+  await assert.rejects(
+    rehearseDeletion({
+      ...request,
+      beforeFinalInventory: () => db.collection("user_messages").doc("late").set({ userId: uid, message: "test late write" }),
+    }),
+    /eligible records remain/,
+  );
+  assert.equal((await auth.getUser(uid)).disabled, true);
+  assert.equal((await db.collection("user_messages").where("userId", "==", uid).get()).size, 1);
+  assert.deepEqual((await rehearseDeletion(request)).order, ["message", "auth-last"]);
+  await assert.rejects(auth.getUser(uid), (error) => error.code === "auth/user-not-found");
 });
