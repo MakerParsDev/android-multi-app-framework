@@ -788,55 +788,55 @@
       "valueType": "STRING",
       "conditionalValues": {
         "app_amenerrasulu": {
-          "value": "61"
+          "value": "79"
         },
         "app_ayetelkursi": {
-          "value": "80"
+          "value": "93"
         },
         "app_bereketduasi": {
-          "value": "29"
+          "value": "39"
         },
         "app_esmaulhusna": {
-          "value": "48"
+          "value": "58"
         },
         "app_fetihsuresi": {
-          "value": "35"
+          "value": "46"
         },
         "app_insirahsuresi": {
-          "value": "30"
+          "value": "40"
         },
         "app_ismiazamduasi": {
-          "value": "35"
+          "value": "50"
         },
         "app_kenzularsduasi": {
-          "value": "34"
+          "value": "44"
         },
         "app_kible": {
-          "value": "51"
+          "value": "60"
         },
         "app_kuran_kerim": {
-          "value": "57"
+          "value": "62"
         },
         "app_mucizedualar": {
-          "value": "77"
+          "value": "84"
         },
         "app_namazsurelerivedualarsesli": {
-          "value": "96"
+          "value": "109"
         },
         "app_namazvakitleri": {
-          "value": "43"
+          "value": "55"
         },
         "app_nazarayeti": {
-          "value": "27"
+          "value": "38"
         },
         "app_vakiasuresi": {
-          "value": "31"
+          "value": "45"
         },
         "app_yasinsuresi": {
-          "value": "81"
+          "value": "100"
         },
         "app_zikirmatik": {
-          "value": "31"
+          "value": "41"
         }
       }
     },
