@@ -18,23 +18,23 @@ Known production apps must match exactly one `app.id` condition.
 
 | Flavor | Package | Play production | Repo | RC min | RC latest | Mode | Condition |
 |---|---|---:|---:|---:|---:|---|---|
-| amenerrasulu | `com.parsfilo.amenerrasulu` | 61 | 73 | 1 | 61 | `none` | `app_amenerrasulu` |
-| ayetelkursi | `com.parsfilo.ayetelkursi` | 80 | 81 | 1 | 80 | `none` | `app_ayetelkursi` |
-| bereketduasi | `com.parsfilo.bereketduasi` | 29 | 30 | 1 | 29 | `none` | `app_bereketduasi` |
-| esmaulhusna | `com.parsfilo.esmaulhusna` | 48 | 49 | 1 | 48 | `none` | `app_esmaulhusna` |
-| fetihsuresi | `com.parsfilo.fetihsuresi` | 35 | 36 | 1 | 35 | `none` | `app_fetihsuresi` |
-| insirahsuresi | `com.parsfilo.insirahsuresi` | 30 | 31 | 1 | 30 | `none` | `app_insirahsuresi` |
-| ismiazamduasi | `com.parsfilo.ismiazamduasi` | 35 | 36 | 1 | 35 | `none` | `app_ismiazamduasi` |
-| kenzularsduasi | `com.parsfilo.kenzularsduasi` | 34 | 35 | 1 | 34 | `none` | `app_kenzularsduasi` |
-| kible | `com.parsfilo.kible` | 51 | 52 | 1 | 51 | `none` | `app_kible` |
-| kuran_kerim | `com.parsfilo.kuran_kerim` | 57 | 58 | 1 | 57 | `none` | `app_kuran_kerim` |
-| mucizedualar | `com.parsfilo.mucizedualar` | 77 | 78 | 1 | 77 | `none` | `app_mucizedualar` |
-| namazsurelerivedualarsesli | `com.parsfilo.namazsurelerivedualarsesli` | 96 | 97 | 1 | 96 | `none` | `app_namazsurelerivedualarsesli` |
-| namazvakitleri | `com.parsfilo.namazvakitleri` | 43 | 44 | 1 | 43 | `none` | `app_namazvakitleri` |
-| nazarayeti | `com.parsfilo.nazarayeti` | 27 | 28 | 1 | 27 | `none` | `app_nazarayeti` |
-| vakiasuresi | `com.parsfilo.vakiasuresi` | 31 | 32 | 1 | 31 | `none` | `app_vakiasuresi` |
-| yasinsuresi | `com.parsfilo.yasinsuresi` | 81 | 82 | 1 | 81 | `none` | `app_yasinsuresi` |
-| zikirmatik | `com.parsfilo.zikirmatik` | 31 | 32 | 1 | 31 | `none` | `app_zikirmatik` |
+| amenerrasulu | `com.parsfilo.amenerrasulu` | 79 | 80 | 1 | 79 | `none` | `app_amenerrasulu` |
+| ayetelkursi | `com.parsfilo.ayetelkursi` | 93 | 94 | 1 | 93 | `none` | `app_ayetelkursi` |
+| bereketduasi | `com.parsfilo.bereketduasi` | 39 | 40 | 1 | 39 | `none` | `app_bereketduasi` |
+| esmaulhusna | `com.parsfilo.esmaulhusna` | 58 | 59 | 1 | 58 | `none` | `app_esmaulhusna` |
+| fetihsuresi | `com.parsfilo.fetihsuresi` | 46 | 47 | 1 | 46 | `none` | `app_fetihsuresi` |
+| insirahsuresi | `com.parsfilo.insirahsuresi` | 40 | 41 | 1 | 40 | `none` | `app_insirahsuresi` |
+| ismiazamduasi | `com.parsfilo.ismiazamduasi` | 50 | 51 | 1 | 50 | `none` | `app_ismiazamduasi` |
+| kenzularsduasi | `com.parsfilo.kenzularsduasi` | 44 | 45 | 1 | 44 | `none` | `app_kenzularsduasi` |
+| kible | `com.parsfilo.kible` | 60 | 61 | 1 | 60 | `none` | `app_kible` |
+| kuran_kerim | `com.parsfilo.kuran_kerim` | 62 | 86 | 1 | 62 | `none` | `app_kuran_kerim` |
+| mucizedualar | `com.parsfilo.mucizedualar` | 84 | 98 | 1 | 84 | `none` | `app_mucizedualar` |
+| namazsurelerivedualarsesli | `com.parsfilo.namazsurelerivedualarsesli` | 109 | 121 | 1 | 109 | `none` | `app_namazsurelerivedualarsesli` |
+| namazvakitleri | `com.parsfilo.namazvakitleri` | 55 | 56 | 1 | 55 | `none` | `app_namazvakitleri` |
+| nazarayeti | `com.parsfilo.nazarayeti` | 38 | 39 | 1 | 38 | `none` | `app_nazarayeti` |
+| vakiasuresi | `com.parsfilo.vakiasuresi` | 45 | 46 | 1 | 45 | `none` | `app_vakiasuresi` |
+| yasinsuresi | `com.parsfilo.yasinsuresi` | 100 | 101 | 1 | 100 | `none` | `app_yasinsuresi` |
+| zikirmatik | `com.parsfilo.zikirmatik` | 41 | 42 | 1 | 41 | `none` | `app_zikirmatik` |
 
 ## Safety and rollback
 
