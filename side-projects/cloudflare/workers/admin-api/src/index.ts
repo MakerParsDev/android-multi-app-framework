@@ -718,8 +718,8 @@ async function getGoogleAccessToken(env: Env, scope = GOOGLE_CLOUD_SCOPE): Promi
   let serviceAccount: GoogleServiceAccount;
   try {
     serviceAccount = JSON.parse(rawJson) as GoogleServiceAccount;
-  } catch (error) {
-    console.error("[admin-api] service account json parse failed", error);
+  } catch {
+    console.error("[admin-api] service account json parse failed");
     return null;
   }
 
@@ -740,8 +740,7 @@ async function getGoogleAccessToken(env: Env, scope = GOOGLE_CLOUD_SCOPE): Promi
     body: form,
   });
   if (!response.ok) {
-    const text = await response.text();
-    console.error("[admin-api] token exchange failed", response.status, text);
+    console.error("[admin-api] token exchange failed", response.status);
     return null;
   }
 
@@ -870,8 +869,7 @@ async function upsertFirestoreDoc(
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    console.error("[admin-api] firestore upsert failed", collectionPath, response.status, text);
+    console.error("[admin-api] firestore upsert failed", response.status);
     return false;
   }
   return true;
@@ -1762,8 +1760,8 @@ async function verifyInAppPurchase(
     headers: { authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    throw new Error(`In-app verification failed (${response.status}): ${body.slice(0, 200)}`);
+    console.error("[admin-api] Play in-app verification failed", response.status);
+    throw new Error("In-app verification failed");
   }
   const data = (await response.json()) as {
     purchaseState?: number;
@@ -1794,8 +1792,8 @@ async function verifySubscriptionPurchase(
     headers: { authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    throw new Error(`Subscription verification failed (${response.status}): ${body.slice(0, 200)}`);
+    console.error("[admin-api] Play subscription verification failed", response.status);
+    throw new Error("Subscription verification failed");
   }
 
   const data = (await response.json()) as {
@@ -1940,14 +1938,9 @@ async function handleVerifyPurchase(request: Request, env: Env): Promise<Respons
       appCheckAppId: appCheckResult.appId,
     });
     return jsonResponse(verification);
-  } catch (error) {
-    console.error("[admin-api] verifyPurchase failed", {
-      uid: user.localId,
-      packageName: parsed.value.packageName,
-      productId: parsed.value.productId,
-      purchaseType: parsed.value.purchaseType,
-      error,
-    });
+  } catch {
+    // Provider errors may embed credentials, purchase tokens, or user data.
+    console.error("[admin-api] verifyPurchase failed");
     return jsonResponse(
       {
         verified: false,
