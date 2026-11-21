@@ -528,17 +528,58 @@ async function verifyFirebaseIdToken(idToken: string, apiKey: string): Promise<F
     throw new Error("Invalid Firebase Auth token");
   }
 
-  const payload = (await response.json()) as { users?: Array<{ localId?: string; email?: string }> };
+  const payload = (await response.json()) as {
+    users?: Array<{ localId?: string; email?: string; disabled?: unknown; validSince?: unknown }>;
+  };
   const user = payload.users?.[0];
   const localId = user?.localId?.trim();
-  if (!localId) {
+  if (!localId || !user) {
     throw new Error("Missing Firebase user id in token payload");
   }
 
+  // Identity Platform has authenticated this exact token. Read its session
+  // claims only AFTER lookup succeeds; decoding is not signature verification.
+  const authTime = readAuthenticatedSessionTime(idToken, localId);
+  if (user.disabled !== undefined && user.disabled !== false) {
+    throw new Error("Firebase account disabled or invalid");
+  }
+  assertSessionNotRevoked(authTime, user.validSince);
+
   return {
     localId,
-    email: user?.email?.trim(),
+    email: user.email?.trim(),
   };
+}
+
+function readAuthenticatedSessionTime(idToken: string, localId: string): number {
+  const parts = idToken.split(".");
+  if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[1])) {
+    throw new Error("Invalid Firebase token claims");
+  }
+  const bytes = Uint8Array.from(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const claims = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as {
+    sub?: unknown;
+    auth_time?: unknown;
+  };
+  const authTime = claims.auth_time;
+  if (claims.sub !== localId || typeof authTime !== "number" || !Number.isSafeInteger(authTime) || authTime < 0) {
+    throw new Error("Invalid Firebase session claims");
+  }
+  return authTime;
+}
+
+function assertSessionNotRevoked(authTime: number, validSince: unknown): void {
+  // As with the Admin SDK, an absent revocation boundary means no recorded
+  // revocation. A supplied but malformed boundary must never authorize access.
+  if (validSince === undefined) return;
+  if (typeof validSince !== "string" || !/^\d+$/.test(validSince)) {
+    throw new Error("Invalid Firebase revocation boundary");
+  }
+  const revokedBefore = Number(validSince);
+  // Compare auth_time (initial sign-in), not iat (latest token refresh).
+  if (!Number.isSafeInteger(revokedBefore) || authTime < revokedBefore) {
+    throw new Error("Firebase session revoked or invalid");
+  }
 }
 
 interface CloudflareAccessJwk {
@@ -1869,8 +1910,9 @@ async function handleVerifyPurchase(request: Request, env: Env): Promise<Respons
   let user: FirebaseLookupUser;
   try {
     user = await verifyFirebaseIdToken(bearerToken, apiKey);
-  } catch (error) {
-    console.warn("[admin-api] verifyPurchase auth failed", error);
+  } catch {
+    // Invalid token claims and provider errors can contain user data.
+    console.warn("[admin-api] verifyPurchase auth failed");
     return jsonResponse({ error: "Invalid Firebase Auth token" }, 401);
   }
 

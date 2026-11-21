@@ -51,8 +51,15 @@ action merely to rehearse deletion.
 Firebase ID tokens may remain valid for up to one hour. The server-side
 admin and purchase endpoints must use `verifyIdToken(idToken, true)` to
 reject revoked, disabled or deleted accounts before granting access or
-writing purchase records. Confirm the fix is deployed before relying on
-that protection. Firestore client rules that check only `request.auth.uid`
+writing purchase records. The Cloudflare admin API purchase route (including
+its aliases) uses Identity Platform `accounts:lookup` to authenticate the
+exact ID token, then rejects disabled accounts and compares the token's
+original `auth_time` with the returned `validSince` revocation boundary.
+A token refresh (`iat`) must not restore a revoked session. Confirm the
+actual deployed writer paths and their revocation behavior before relying
+on this protection; do not assume a source change is live. See the
+[Identity Platform REST account lookup](https://cloud.google.com/identity-platform/docs/use-rest-api#get_user_data).
+Firestore client rules that check only `request.auth.uid`
 do not independently detect revocation. Do not begin the final destructive
 pass until existing ID tokens have expired (allow for clock skew),
 in-flight writes have drained, and scoped queries can be rechecked; if
