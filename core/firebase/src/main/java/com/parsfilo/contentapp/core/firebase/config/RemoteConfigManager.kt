@@ -92,15 +92,20 @@ class RemoteConfigManager @Inject constructor(
     }
 
     private fun reportFetchFailure(operation: String, throwable: Throwable) {
-        runtimeObservability.recordFailure(
-            RuntimeFailure(
-                signal = RuntimeSignal.REMOTE_CONFIG_FETCH,
-                code = "FETCH_AND_ACTIVATE_FAILED",
-                message = throwable.message ?: throwable::class.java.simpleName,
-                cause = throwable,
-                attributes = mapOf("operation" to operation),
-            ),
-        )
+        // Diagnostic reporting must not prevent delivery of the original failure.
+        runCatching {
+            runtimeObservability.recordFailure(
+                RuntimeFailure(
+                    signal = RuntimeSignal.REMOTE_CONFIG_FETCH,
+                    code = "FETCH_AND_ACTIVATE_FAILED",
+                    message = throwable.message ?: throwable::class.java.simpleName,
+                    cause = throwable,
+                    attributes = mapOf("operation" to operation),
+                ),
+            )
+        }.onFailure {
+            Timber.w("Remote Config diagnostic reporting failed.")
+        }
     }
 
     fun getLong(key: String): Long {
