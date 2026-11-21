@@ -36,7 +36,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--baseline",
         type=Path,
-        default=Path("config/remote-config/history/template-v3.json"),
+        default=Path("config/remote-config/history/template-v4.json"),
     )
     parser.add_argument(
         "--report",
