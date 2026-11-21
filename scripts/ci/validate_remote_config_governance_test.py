@@ -3,10 +3,14 @@
 
 from __future__ import annotations
 
+import json
+import sys
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from remote_config_governance import AppRecord
-from validate_remote_config_governance import validate_baseline_compatibility
+from validate_remote_config_governance import parse_args, validate_baseline_compatibility
 
 
 class ValidateRemoteConfigGovernanceTest(unittest.TestCase):
@@ -25,6 +29,21 @@ class ValidateRemoteConfigGovernanceTest(unittest.TestCase):
                 "latest_version_code": {"defaultValue": {"value": "1"}},
             },
         }
+
+    def test_default_baseline_and_gradle_input_use_latest_audited_template(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        history = root / "config/remote-config/history"
+        latest = max(
+            history.glob("template-v*.json"),
+            key=lambda path: int(json.loads(path.read_text(encoding="utf-8"))["version"]["versionNumber"]),
+        )
+        with patch.object(sys, "argv", ["validate_remote_config_governance.py"]):
+            baseline = parse_args().baseline
+        self.assertEqual(root / baseline, latest)
+        self.assertIn(
+            f'layout.projectDirectory.file("{latest.relative_to(root).as_posix()}")',
+            (root / "build.gradle.kts").read_text(encoding="utf-8"),
+        )
 
     def test_parameter_removal_is_blocked(self) -> None:
         candidate = {

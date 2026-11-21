@@ -399,7 +399,7 @@ val validateRemoteConfigGovernanceTask = tasks.register<Exec>("validateRemoteCon
         layout.projectDirectory.file("config/remote-config/governance.json"),
         layout.projectDirectory.file("config/remote-config/play-production-version-codes.json"),
         layout.projectDirectory.file("config/remote-config/template.json"),
-        layout.projectDirectory.file("config/remote-config/history/template-v3.json"),
+        layout.projectDirectory.file("config/remote-config/history/template-v4.json"),
         layout.projectDirectory.file("config/firebase-apps.json"),
         layout.projectDirectory.file(".ci/apps.json"),
         layout.projectDirectory.file("app-versions.properties"),
