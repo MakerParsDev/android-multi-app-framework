@@ -34,11 +34,14 @@ def run_kotlin_codeql_canary(
 
     policy_path = Path(__file__).resolve().parents[1] / "config/codeql-compatibility-policy.json"
     policy = json.loads(policy_path.read_text(encoding="utf-8"))
-    supported_max = (
-        policy["kotlin"]["supported_max_exclusive"]
-        if version(codeql_bundle_version) >= version(policy["codeql_bundle_version"])
-        else "2.4.20"  # Legacy 2.27.0 extractor boundary observed in September 2026.
-    )
+    if version(codeql_bundle_version) >= version(policy["codeql_bundle_version"]):
+        supported_max = policy["kotlin"]["supported_max_exclusive"]
+    elif version(codeql_bundle_version) >= version("2.27.1"):
+        # CodeQL 2.27.1 introduced Kotlin 2.4.20 extraction.
+        supported_max = "2.4.21"
+    else:
+        # CodeQL 2.27.0 predates the Kotlin 2.4.20 extractor.
+        supported_max = "2.4.20"
     supported = (
         version(codeql_bundle_version) >= version("2.27.0")
         and version(candidate_version) < version(supported_max)
