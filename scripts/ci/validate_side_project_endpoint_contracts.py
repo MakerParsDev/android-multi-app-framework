@@ -35,7 +35,7 @@ def validate() -> list[str]:
     for field in ("verified", "purchaseState", "acknowledgementState", "expiryTimeMillis", "autoRenewing"):
         if field not in source["worker"] or field not in source["functions_purchase"]:
             errors.append(f"purchase response drift: {field}")
-    errors += require(source["functions_push"], ('authenticateAdminRequest', 'admin.messaging().send', 'installationId'), "FCM admin push")
+    errors += require(source["functions_push"], ('authenticateAdminRequest', 'getMessaging().send', 'installationId'), "FCM admin push")
     errors += require(source["functions_remote"], ('authenticateAdminRequest', 'If-Match', 'REMOTE_CONFIG_SCOPE'), "Remote Config")
     errors += require(source["content"], ('/api/recaptcha-verify', 'GOOGLE_RECAPTCHA_SECRET_KEY', 'isAllowedOrigin', '/health'), "content API")
     errors += require(source["ssv"], ('key_id', 'signature', 'transaction_id', 'SSV_DEDUP', '/health'), "SSV")

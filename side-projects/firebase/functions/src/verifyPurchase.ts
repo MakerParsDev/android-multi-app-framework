@@ -1,4 +1,6 @@
-import * as admin from "firebase-admin";
+import { getAuth } from "firebase-admin/auth";
+import { getAppCheck } from "firebase-admin/app-check";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onRequest } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
 import { createHash } from "crypto";
@@ -121,7 +123,7 @@ async function authenticateRequest(authorizationHeader: string | undefined): Pro
 
     try {
         // Deny revoked sessions and disabled/deleted accounts before any authorized side effect.
-        const decoded = await admin.auth().verifyIdToken(idToken, true);
+        const decoded = await getAuth().verifyIdToken(idToken, true);
         return {
             ok: true,
             uid: decoded.uid,
@@ -143,7 +145,7 @@ async function verifyAppCheckToken(appCheckHeader: string | undefined): Promise<
     }
 
     try {
-        await admin.appCheck().verifyToken(token);
+        await getAppCheck().verifyToken(token);
         return { ok: true };
     } catch (error) {
         logger.warn("verifyPurchase app check failed", { error });
@@ -329,7 +331,7 @@ async function upsertVerificationRecord(record: VerificationRecord): Promise<voi
         record.purchaseType,
     ].join("|");
     const docId = createHash("sha256").update(hashSource).digest("hex");
-    await admin.firestore().collection("purchase_verifications").doc(docId).set(
+    await getFirestore().collection("purchase_verifications").doc(docId).set(
         {
             uid: record.uid,
             email: record.email ?? null,
@@ -342,7 +344,7 @@ async function upsertVerificationRecord(record: VerificationRecord): Promise<voi
             expiryTimeMillis: record.response.expiryTimeMillis,
             autoRenewing: record.response.autoRenewing,
             tokenHash: createHash("sha256").update(record.purchaseToken).digest("hex"),
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true },
     );

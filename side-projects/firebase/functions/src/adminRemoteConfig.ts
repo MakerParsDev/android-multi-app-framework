@@ -1,4 +1,4 @@
-import * as admin from "firebase-admin";
+import { getApp } from "firebase-admin/app";
 import * as logger from "firebase-functions/logger";
 import { onRequest } from "firebase-functions/v2/https";
 import { GoogleAuth } from "google-auth-library";
@@ -42,7 +42,7 @@ async function getRemoteConfigAccessToken(): Promise<string> {
 
 function resolveProjectId(): string {
     return process.env.GCLOUD_PROJECT
-        ?? admin.app().options.projectId
+        ?? getApp().options.projectId
         ?? "";
 }
 
