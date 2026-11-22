@@ -20,6 +20,18 @@ class TestCanaryFramework(unittest.TestCase):
         self.assertEqual(result.artifact["status"], "VERSION_ELIGIBLE_LIVE_CODEQL_REQUIRED")
         self.assertFalse(result.artifact["executed_codeql_extractor"])
 
+    def test_codeql_2273_retains_kotlin_2420_ceiling_for_legacy_bundle(self):
+        result = run_kotlin_codeql_canary(candidate_version="2.4.21", codeql_bundle_version="2.27.3")
+        self.assertFalse(result.success)
+        self.assertEqual(result.artifact["supported_max_exclusive"], "2.4.21")
+        self.assertEqual(result.artifact["status"], "VERSION_POLICY_BLOCKED")
+
+    def test_codeql_pinned_candidate_needs_live_extractor_even_when_eligible(self):
+        result = run_kotlin_codeql_canary(candidate_version="2.4.21", codeql_bundle_version="2.27.4")
+        self.assertTrue(result.success)
+        self.assertEqual(result.artifact["status"], "VERSION_ELIGIBLE_LIVE_CODEQL_REQUIRED")
+        self.assertFalse(result.artifact["executed_codeql_extractor"])
+
     def test_firebase_stream_json_canary_fail(self):
         result = run_firebase_stream_json_canary(candidate_stream_json_version="3.5.0")
         self.assertFalse(result.success)
