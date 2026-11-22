@@ -2,12 +2,12 @@
   "schema_version": 2,
   "codeql_bundle_version": "2.27.4",
   "kotlin": {
-    "current_configured_version": "2.4.20",
-    "supported_max_exclusive": "2.4.21",
+    "current_configured_version": "2.4.21",
+    "supported_max_exclusive": "2.4.22",
     "owner": "platform-engineering/ci",
-    "checked_on": "2026-11-06",
+    "checked_on": "2026-11-22",
     "next_review_on": "2026-12-06",
     "reference": "https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/",
-    "rationale": "Exact protected-main CodeQL run #42201281562 (2026-11-06, SHA dbb9d43) logs show Java/Kotlin analysis using CodeQL CLI 2.27.4. Official 2026-11-06 supported-language matrix still lists Kotlin 1.8.0 through 2.4.20; the CodeQL 2.27.4 changelog does not add 2.4.21 support. The exclusive 2.4.21 ceiling remains a static eligibility policy, not a replacement for exact-PR extractor success."
+    "rationale": "As of 2026-11-22, official CodeQL supported-languages matrix covers Kotlin 2.4.2x, including 2.4.21; this matrix does not prove the repository-pinned older CodeQL CLI 2.27.4 extractor is compatible. The exclusive 2.4.22 ceiling permits only the reviewed patch candidate. Static eligibility is not extractor success: require exact-head CodeQL Kotlin extraction, representative app and Compose/KSP build canary, full required CI and Mergify speculative gates before merging."
   }
 }
