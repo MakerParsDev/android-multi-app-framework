@@ -1,4 +1,4 @@
-import * as admin from "firebase-admin";
+import { getFirestore } from "firebase-admin/firestore";
 import { onRequest } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
 import { authenticateAdminRequest } from "./adminAuth";
@@ -151,11 +151,11 @@ export const adminGetRevenueSummary = onRequest(
 
         try {
             const [purchaseDocs, latestReport] = await Promise.all([
-                admin.firestore()
+                getFirestore()
                     .collection("purchase_verifications")
                     .where("verified", "==", true)
                     .get(),
-                admin.firestore().collection(REPORTS_COLLECTION).doc(LATEST_REPORT_DOC).get(),
+                getFirestore().collection(REPORTS_COLLECTION).doc(LATEST_REPORT_DOC).get(),
             ]);
 
             const monthStart = new Date();
@@ -244,7 +244,7 @@ async function loadLatestCoverageSnapshot(): Promise<{
     generatedAt: string;
     byPackage: Array<{ packageName: string; activeDeviceCount: number; totalDeviceCount: number }>;
 } | null> {
-    const snapshot = await admin.firestore()
+    const snapshot = await getFirestore()
         .collection("coverage_reports")
         .orderBy("generatedAt", "desc")
         .limit(5)
@@ -277,7 +277,7 @@ async function loadLatestCoverageSnapshot(): Promise<{
 }
 
 async function loadRecentCoverageReports(): Promise<AnalyticsSummary["recentCoverageReports"]> {
-    const snapshot = await admin.firestore()
+    const snapshot = await getFirestore()
         .collection("coverage_reports")
         .orderBy("generatedAt", "desc")
         .limit(5)
@@ -306,7 +306,7 @@ async function loadRecentCoverageReports(): Promise<AnalyticsSummary["recentCove
 async function loadCoverageFromDevices(
     packages: string[],
 ): Promise<Record<string, { active: number; total: number }>> {
-    const devicesRef = admin.firestore().collection("devices");
+    const devicesRef = getFirestore().collection("devices");
     const activeSince = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
     try {
@@ -359,7 +359,7 @@ async function countQuery(query: FirebaseFirestore.Query): Promise<number> {
 }
 
 async function loadAnalyticsSummary(packages: string[]): Promise<AnalyticsSummary> {
-    const devicesRef = admin.firestore().collection("devices");
+    const devicesRef = getFirestore().collection("devices");
     const now = Date.now();
     const activeSince = new Date(now - 30 * 24 * 60 * 60 * 1000);
 
@@ -412,7 +412,7 @@ async function buildAnalyticsSummaryFallback(
     packages: string[],
     activeSinceMs: number,
 ): Promise<AnalyticsSummary> {
-    const snapshot = await admin.firestore().collection("devices").get();
+    const snapshot = await getFirestore().collection("devices").get();
     const packageCounts = new Map<string, number>();
     let totalDevices = 0;
     let activeDevices30d = 0;

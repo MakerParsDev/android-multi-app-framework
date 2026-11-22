@@ -1,4 +1,4 @@
-import * as admin from "firebase-admin";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onRequest } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as logger from "firebase-functions/logger";
@@ -163,7 +163,7 @@ export const adPerformance = onRequest(
             }
 
             // Default (type: "report") → son kaydedilmiş raporu getir
-            const snap = await admin.firestore()
+            const snap = await getFirestore()
                 .collection(REPORTS_COLLECTION)
                 .doc(LATEST_DOC_ID)
                 .get();
@@ -569,7 +569,7 @@ async function persistReport(
     source: "scheduler" | "manual",
     actor?: { uid: string; email?: string },
 ): Promise<void> {
-    const db = admin.firestore();
+    const db = getFirestore();
     const generatedDate = report.generatedAt.replace(/[:.]/g, "-");
 
     const latestRef = db.collection(REPORTS_COLLECTION).doc(LATEST_DOC_ID);
@@ -579,7 +579,7 @@ async function persistReport(
         generatedBy: source,
         actorUid: actor?.uid ?? null,
         actorEmail: actor?.email ?? null,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
     };
 
     await Promise.all([
@@ -677,7 +677,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 async function loadWeeklyEcpmBaseline(weeks: number): Promise<Map<string, number>> {
-    const reportCollection = admin.firestore().collection(REPORTS_COLLECTION);
+    const reportCollection = getFirestore().collection(REPORTS_COLLECTION);
     const documentRefs = await reportCollection.listDocuments();
     const candidateRefs = documentRefs
         .filter((ref) => ref.id.startsWith(HISTORY_DOC_PREFIX))
@@ -688,7 +688,7 @@ async function loadWeeklyEcpmBaseline(weeks: number): Promise<Map<string, number
         return new Map<string, number>();
     }
 
-    const snapshotDocs = await admin.firestore().getAll(...candidateRefs);
+    const snapshotDocs = await getFirestore().getAll(...candidateRefs);
 
     let consideredWeeks = 0;
     const accumulator = new Map<string, { total: number; count: number }>();

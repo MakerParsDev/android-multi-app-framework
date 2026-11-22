@@ -1,4 +1,5 @@
-import * as admin from "firebase-admin";
+import { getAppCheck } from "firebase-admin/app-check";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onRequest } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
 
@@ -96,11 +97,11 @@ export const registerDevice = onRequest(
                 ...(adRuntimeLastUpdatedAt != null ? { adRuntimeLastUpdatedAt } : {}),
                 ...(Object.keys(adRuntimeFunnelCounts).length > 0 ? { adRuntimeFunnelCounts } : {}),
                 ...(Object.keys(adRuntimeSuppressReasonCounts).length > 0 ? { adRuntimeSuppressReasonCounts } : {}),
-                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                updatedAt: FieldValue.serverTimestamp(),
             };
 
             // Firestore'a upsert (aynı installationId varsa güncelle)
-            await admin.firestore()
+            await getFirestore()
                 .collection("devices")
                 .doc(installationId)
                 .set(deviceData, { merge: true });
@@ -234,7 +235,7 @@ async function verifyAppCheckIfConfigured(appCheckHeader: string | undefined): P
     }
 
     try {
-        await admin.appCheck().verifyToken(token);
+        await getAppCheck().verifyToken(token);
         return { ok: true, verified: true };
     } catch (error) {
         logger.warn("registerDevice rejected: invalid App Check token", { error });

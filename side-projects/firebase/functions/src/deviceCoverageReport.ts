@@ -1,4 +1,4 @@
-import * as admin from "firebase-admin";
+import { Timestamp, getFirestore } from "firebase-admin/firestore";
 import { onRequest } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
 import { authenticateAdminRequest } from "./adminAuth";
@@ -63,7 +63,7 @@ export const deviceCoverageReport = onRequest(
 
         const byPackage: PackageCoverage[] = [];
         for (const packageName of input.packages) {
-            const snapshot = await admin.firestore()
+            const snapshot = await getFirestore()
                 .collection("devices")
                 .where("packageName", "==", packageName)
                 .get();
@@ -72,7 +72,7 @@ export const deviceCoverageReport = onRequest(
             let activeDeviceCount = 0;
             snapshot.forEach((doc) => {
                 totalDeviceCount += 1;
-                const data = doc.data() as { updatedAt?: admin.firestore.Timestamp };
+                const data = doc.data() as { updatedAt?: Timestamp };
                 const updatedAtMs = data.updatedAt?.toMillis?.() ?? 0;
                 if (updatedAtMs >= cutoffMs) {
                     activeDeviceCount += 1;

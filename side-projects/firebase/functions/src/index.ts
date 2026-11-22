@@ -1,7 +1,7 @@
-import * as admin from "firebase-admin";
+import { initializeApp } from "firebase-admin/app";
 
 // Firebase Admin SDK başlat
-admin.initializeApp();
+initializeApp();
 
 // Function export'ları
 // Legacy registerDevice source is intentionally not exported.
