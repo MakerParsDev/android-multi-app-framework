@@ -91,8 +91,8 @@ def test_performance_automation_actions_are_approved() -> None:
         "version": "v8.0.2",
     }
     assert manifest["actions/create-github-app-token"] == {
-        "sha": "64ab729a6294000f5aa4a4bc0b73d1f32bc45510",
-        "version": "v3.3.0",
+        "sha": "f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
+        "version": "v3.4.0",
     }
 
 
