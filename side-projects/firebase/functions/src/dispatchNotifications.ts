@@ -1,4 +1,4 @@
-import * as admin from "firebase-admin";
+import { Timestamp, getFirestore, Firestore, Query } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as logger from "firebase-functions/logger";
 import { getMatchingTimezones, getLocalDate, getLocalDayOfWeek, ALL_TIMEZONES } from "./utils/timezone";
@@ -20,7 +20,7 @@ interface ScheduledEvent {
     body: Record<string, string>;   // { "tr": "...", "en": "...", "ar": "..." }
     status: string;            // "scheduled", "sent", "expired"
     sentTimezones?: string[];  // Gönderilen timezone'lar
-    lastResetAt?: admin.firestore.Timestamp; // Recurrence gönderim penceresi başlangıcı
+    lastResetAt?: Timestamp; // Recurrence gönderim penceresi başlangıcı
 }
 
 /**
@@ -54,7 +54,7 @@ export const dispatchNotifications = onSchedule(
         timeZone: "UTC",
     },
     async () => {
-        const db = admin.firestore();
+        const db = getFirestore();
 
         // 1. Aktif event'leri çek
         const eventsSnap = await db
@@ -85,7 +85,7 @@ export const dispatchNotifications = onSchedule(
  * Tek bir event'i işler: tarih/gün kontrolü, timezone eşleştirmesi, FCM gönderimi.
  */
 async function processEvent(
-    db: admin.firestore.Firestore,
+    db: Firestore,
     eventId: string,
     event: ScheduledEvent,
 ): Promise<void> {
@@ -182,14 +182,14 @@ async function processEvent(
 }
 
 async function resetSentTimezonesIfPeriodElapsed(
-    db: admin.firestore.Firestore,
+    db: Firestore,
     eventId: string,
     fallbackEvent: ScheduledEvent,
     now: Date,
 ): Promise<ScheduledEvent> {
     const eventRef = db.collection("scheduled_events").doc(eventId);
     const nowMillis = now.getTime();
-    const nowTimestamp = admin.firestore.Timestamp.fromMillis(nowMillis);
+    const nowTimestamp = Timestamp.fromMillis(nowMillis);
 
     return db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(eventRef);
@@ -271,7 +271,7 @@ function matchesRecurrence(recurrence: string, timezone: string, now: Date): boo
  * uygulama tarafında filtrelenir.
  */
 async function getDevicesForTimezones(
-    db: admin.firestore.Firestore,
+    db: Firestore,
     timezones: string[],
     packages: string[],
 ): Promise<Array<{ token: string; locale: string }>> {
@@ -285,7 +285,7 @@ async function getDevicesForTimezones(
     for (let i = 0; i < timezones.length; i += chunkSize) {
         const tzChunk = timezones.slice(i, i + chunkSize);
 
-        const query: admin.firestore.Query = db
+        const query: Query = db
             .collection("devices")
             .where("timezone", "in", tzChunk)
             .where("notificationsEnabled", "==", true);
@@ -333,7 +333,7 @@ function groupByLocale(
  * Tüm timezone'lara gönderildiyse status'u "sent" yapar.
  */
 async function markTimezonesAsSent(
-    db: admin.firestore.Firestore,
+    db: Firestore,
     eventId: string,
     newlySent: string[],
 ): Promise<void> {
@@ -371,7 +371,7 @@ async function markTimezonesAsSent(
  * Firestore `in` sorgusu en fazla 30 değer kabul ettiğinden token'ları 30'luk gruplara böler.
  */
 async function cleanupInvalidTokens(
-    db: admin.firestore.Firestore,
+    db: Firestore,
     invalidTokens: string[],
 ): Promise<void> {
     let totalCleaned = 0;

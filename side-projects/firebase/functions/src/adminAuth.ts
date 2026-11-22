@@ -1,4 +1,5 @@
-import * as admin from "firebase-admin";
+import { getAuth } from "firebase-admin/auth";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
 
 export type AuthResult =
@@ -25,13 +26,13 @@ function isAllowlistedEmail(email: string | undefined): boolean {
 }
 
 async function upsertAdminDoc(uid: string, email: string | undefined): Promise<void> {
-    await admin.firestore().collection("admins").doc(uid).set(
+    await getFirestore().collection("admins").doc(uid).set(
         {
             email: email ?? null,
             role: "admin",
             enabled: true,
             source: "admin_allowed_emails",
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true },
     );
@@ -39,7 +40,7 @@ async function upsertAdminDoc(uid: string, email: string | undefined): Promise<v
 
 export async function resolveAdminAccess(uid: string, email?: string): Promise<AdminAccessStatus> {
     const normalizedEmail = email?.trim().toLowerCase();
-    const adminRef = admin.firestore().collection("admins").doc(uid);
+    const adminRef = getFirestore().collection("admins").doc(uid);
     const adminDoc = await adminRef.get();
     if (adminDoc.exists) {
         const adminData = adminDoc.data();
@@ -89,7 +90,7 @@ export async function authenticateAdminRequest(
 
     try {
         // Deny revoked sessions and disabled/deleted accounts before any authorized side effect.
-        const decoded = await admin.auth().verifyIdToken(idToken, true);
+        const decoded = await getAuth().verifyIdToken(idToken, true);
         const access = await resolveAdminAccess(decoded.uid, decoded.email);
         if (access.authorized) {
             return { ok: true, uid: decoded.uid, email: decoded.email };

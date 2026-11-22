@@ -3,7 +3,9 @@ import { after, afterEach, before, mock, test } from "node:test";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const admin = require("firebase-admin");
+const { deleteApp, getApp, getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getFirestore } = require("firebase-admin/firestore");
 
 const ALLOWLIST_EMAIL = "bootstrap@example.invalid";
 process.env.ADMIN_ALLOWED_EMAILS = ALLOWLIST_EMAIL;
@@ -13,11 +15,11 @@ let firestore;
 let ownsFirebaseApp = false;
 
 before(() => {
-  if (admin.apps.length === 0) {
-    admin.initializeApp({ projectId: "demo-admin-auth-tests" });
+  if (getApps().length === 0) {
+    initializeApp({ projectId: "demo-admin-auth-tests" });
     ownsFirebaseApp = true;
   }
-  firestore = admin.firestore();
+  firestore = getFirestore();
 });
 
 afterEach(() => {
@@ -25,7 +27,7 @@ afterEach(() => {
 });
 
 after(async () => {
-  if (ownsFirebaseApp) await admin.app().delete();
+  if (ownsFirebaseApp) await deleteApp(getApp());
 });
 
 function stubAdminDocument(record) {
@@ -102,7 +104,7 @@ test("missing allowlisted admin documents retain the intended bootstrap path", a
 
 
 test("revoked, disabled and deleted accounts cannot enter the admin authorization flow", async () => {
-  const auth = admin.auth();
+  const auth = getAuth();
   const calls = [];
   let failureCode;
   mock.method(auth, "verifyIdToken", async (token, checkRevoked) => {

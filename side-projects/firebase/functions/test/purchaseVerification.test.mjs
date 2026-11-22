@@ -5,7 +5,10 @@ import { after, before, mock, test } from "node:test";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const admin = require("firebase-admin");
+const { deleteApp, getApp, getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getFirestore } = require("firebase-admin/firestore");
+const { getAppCheck } = require("firebase-admin/app-check");
 const { google } = require("googleapis");
 const logger = require("firebase-functions/logger");
 const { verifyPurchase } = require("../lib/verifyPurchase.js");
@@ -20,14 +23,14 @@ let authFailureCode;
 let authCalls;
 
 before(() => {
-  if (admin.apps.length === 0) {
-    admin.initializeApp({ projectId: "demo-purchase-verification-tests" });
+  if (getApps().length === 0) {
+    initializeApp({ projectId: "demo-purchase-verification-tests" });
     createdApp = true;
   }
 
-  const auth = admin.auth();
-  const appCheck = admin.appCheck();
-  const db = admin.firestore();
+  const auth = getAuth();
+  const appCheck = getAppCheck();
+  const db = getFirestore();
   requests = [];
   writes = [];
   errorLogs = [];
@@ -83,7 +86,7 @@ before(() => {
 
 after(async () => {
   mock.restoreAll();
-  if (createdApp) await admin.app().delete();
+  if (createdApp) await deleteApp(getApp());
 });
 
 function fakeRequest(overrides = {}) {
