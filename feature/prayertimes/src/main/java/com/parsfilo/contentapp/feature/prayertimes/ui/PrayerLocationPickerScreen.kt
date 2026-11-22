@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -38,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,168 +144,185 @@ fun PrayerLocationPickerScreen(
             ) {
                 content?.invoke()
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(PrayerTimesDesignTokens.GlassSurface.copy(alpha = PrayerTimesDesignTokens.GLASS_ALPHA))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                // Scroll the entire wizard body, not just its results. In a short
+                // viewport the form must not consume all available list height.
+                // Keeping the banner outside the list preserves its SDK lifecycle.
+                val listState = key(uiState.step) { rememberLazyListState() }
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = appName,
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = prayerHeadlineFontFamily()),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    StepProgressBar(
-                        step = uiState.step,
-                        onStepSelected = onStepSelected,
-                        canOpenCity = uiState.selectedCountry != null,
-                        canOpenDistrict = uiState.selectedCity != null,
-                    )
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(PrayerTimesDesignTokens.GlassSurface.copy(alpha = PrayerTimesDesignTokens.GLASS_ALPHA))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = appName,
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = prayerHeadlineFontFamily()),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            StepProgressBar(
+                                step = uiState.step,
+                                onStepSelected = onStepSelected,
+                                canOpenCity = uiState.selectedCountry != null,
+                                canOpenDistrict = uiState.selectedCity != null,
+                            )
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        uiState.selectedCountry?.let {
-                            AssistChip(
-                                onClick = { onStepSelected(LocationStep.COUNTRY) },
-                                label = { Text(it.nameTr) },
-                            )
-                        }
-                        uiState.selectedCity?.let {
-                            AssistChip(
-                                onClick = { onStepSelected(LocationStep.CITY) },
-                                label = { Text(it.nameTr) },
-                            )
-                        }
-                        uiState.selectedDistrict?.let {
-                            AssistChip(
-                                onClick = { onStepSelected(LocationStep.DISTRICT) },
-                                label = { Text(it.nameTr) },
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = uiState.searchQuery,
-                        onValueChange = onSearchQueryChanged,
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(text = stringResource(R.string.prayertimes_search_label)) },
-                        singleLine = true,
-                        trailingIcon = {
-                            if (uiState.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchQueryChanged("") }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = stringResource(R.string.prayertimes_clear_search),
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                uiState.selectedCountry?.let {
+                                    AssistChip(
+                                        onClick = { onStepSelected(LocationStep.COUNTRY) },
+                                        label = { Text(it.nameTr) },
+                                    )
+                                }
+                                uiState.selectedCity?.let {
+                                    AssistChip(
+                                        onClick = { onStepSelected(LocationStep.CITY) },
+                                        label = { Text(it.nameTr) },
+                                    )
+                                }
+                                uiState.selectedDistrict?.let {
+                                    AssistChip(
+                                        onClick = { onStepSelected(LocationStep.DISTRICT) },
+                                        label = { Text(it.nameTr) },
                                     )
                                 }
                             }
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = PrayerTimesDesignTokens.GlassSurface.copy(alpha = 0.65f),
-                            unfocusedContainerColor = PrayerTimesDesignTokens.GlassSurface.copy(alpha = 0.45f),
-                        ),
-                    )
-                }
 
-                if (uiState.isLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                } else {
-                    val locationsAvailable = when (uiState.step) {
-                        LocationStep.COUNTRY -> uiState.countries.isNotEmpty()
-                        LocationStep.CITY -> uiState.cities.isNotEmpty()
-                        LocationStep.DISTRICT -> uiState.districts.isNotEmpty()
-                    }
-                    val emptySearchResults = when (uiState.step) {
-                        LocationStep.COUNTRY -> uiState.filteredCountries.isEmpty()
-                        LocationStep.CITY -> uiState.filteredCities.isEmpty()
-                        LocationStep.DISTRICT -> uiState.filteredDistricts.isEmpty()
-                    }
-                    val noSearchMatches = uiState.searchQuery.isNotBlank() && emptySearchResults
-                    if (locationsAvailable && uiState.loadErrorRes != null) {
-                        Text(
-                            text = stringResource(uiState.loadErrorRes),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        TextButton(onClick = onRetry) {
-                            Text(stringResource(R.string.prayertimes_picker_retry))
-                        }
-                    }
-                    if (!locationsAvailable) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    uiState.loadErrorRes ?: R.string.prayertimes_no_locations_available,
+                            OutlinedTextField(
+                                value = uiState.searchQuery,
+                                onValueChange = onSearchQueryChanged,
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(text = stringResource(R.string.prayertimes_search_label)) },
+                                singleLine = true,
+                                trailingIcon = {
+                                    if (uiState.searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { onSearchQueryChanged("") }) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = stringResource(R.string.prayertimes_clear_search),
+                                            )
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = PrayerTimesDesignTokens.GlassSurface.copy(alpha = 0.65f),
+                                    unfocusedContainerColor = PrayerTimesDesignTokens.GlassSurface.copy(alpha = 0.45f),
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            TextButton(onClick = onRetry) {
-                                Text(stringResource(R.string.prayertimes_picker_retry))
-                            }
                         }
-                    } else if (noSearchMatches) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.prayertimes_no_search_results),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            TextButton(onClick = { onSearchQueryChanged("") }) {
-                                Text(stringResource(R.string.prayertimes_clear_search))
+                    }
+
+                    if (uiState.isLoading) {
+                        item {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator()
                             }
                         }
                     } else {
-                        when (uiState.step) {
-                            LocationStep.COUNTRY -> {
-                                WizardList(
-                                    modifier = Modifier.weight(1f),
-                                    items = uiState.filteredCountries,
-                                    selectedId = uiState.selectedCountry?.id,
-                                    itemLabel = { it.nameTr },
-                                    itemId = { it.id },
-                                    onSelect = onCountrySelected,
+                        val locationsAvailable = when (uiState.step) {
+                            LocationStep.COUNTRY -> uiState.countries.isNotEmpty()
+                            LocationStep.CITY -> uiState.cities.isNotEmpty()
+                            LocationStep.DISTRICT -> uiState.districts.isNotEmpty()
+                        }
+                        val emptySearchResults = when (uiState.step) {
+                            LocationStep.COUNTRY -> uiState.filteredCountries.isEmpty()
+                            LocationStep.CITY -> uiState.filteredCities.isEmpty()
+                            LocationStep.DISTRICT -> uiState.filteredDistricts.isEmpty()
+                        }
+                        val noSearchMatches = uiState.searchQuery.isNotBlank() && emptySearchResults
+                        if (locationsAvailable && uiState.loadErrorRes != null) {
+                            item {
+                                Text(
+                                    text = stringResource(uiState.loadErrorRes),
+                                    color = MaterialTheme.colorScheme.error,
                                 )
                             }
-
-                            LocationStep.CITY -> {
-                                WizardList(
-                                    modifier = Modifier.weight(1f),
-                                    items = uiState.filteredCities,
-                                    selectedId = uiState.selectedCity?.id,
-                                    itemLabel = { it.nameTr },
-                                    itemId = { it.id },
-                                    onSelect = onCitySelected,
-                                )
+                            item {
+                                TextButton(onClick = onRetry) {
+                                    Text(stringResource(R.string.prayertimes_picker_retry))
+                                }
                             }
+                        }
+                        if (!locationsAvailable) {
+                            item {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            uiState.loadErrorRes ?: R.string.prayertimes_no_locations_available,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    TextButton(onClick = onRetry) {
+                                        Text(stringResource(R.string.prayertimes_picker_retry))
+                                    }
+                                }
+                            }
+                        } else if (noSearchMatches) {
+                            item {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.prayertimes_no_search_results),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    TextButton(onClick = { onSearchQueryChanged("") }) {
+                                        Text(stringResource(R.string.prayertimes_clear_search))
+                                    }
+                                }
+                            }
+                        } else {
+                            when (uiState.step) {
+                                LocationStep.COUNTRY -> {
+                                    wizardList(
+                                        items = uiState.filteredCountries,
+                                        selectedId = uiState.selectedCountry?.id,
+                                        itemLabel = { it.nameTr },
+                                        itemId = { it.id },
+                                        onSelect = onCountrySelected,
+                                    )
+                                }
 
-                            LocationStep.DISTRICT -> {
-                                WizardList(
-                                    modifier = Modifier.weight(1f),
-                                    items = uiState.filteredDistricts,
-                                    selectedId = uiState.selectedDistrict?.id,
-                                    itemLabel = { it.nameTr },
-                                    itemId = { it.id },
-                                    onSelect = onDistrictSelected,
-                                )
+                                LocationStep.CITY -> {
+                                    wizardList(
+                                        items = uiState.filteredCities,
+                                        selectedId = uiState.selectedCity?.id,
+                                        itemLabel = { it.nameTr },
+                                        itemId = { it.id },
+                                        onSelect = onCitySelected,
+                                    )
+                                }
+
+                                LocationStep.DISTRICT -> {
+                                    wizardList(
+                                        items = uiState.filteredDistricts,
+                                        selectedId = uiState.selectedDistrict?.id,
+                                        itemLabel = { it.nameTr },
+                                        itemId = { it.id },
+                                        onSelect = onDistrictSelected,
+                                    )
+                                }
                             }
                         }
                     }
@@ -379,55 +399,48 @@ private fun StepProgressBar(
     )
 }
 
-@Composable
-private fun <T> WizardList(
-    modifier: Modifier = Modifier,
+private fun <T> LazyListScope.wizardList(
     items: List<T>,
     selectedId: Int?,
     itemLabel: (T) -> String,
     itemId: (T) -> Int,
     onSelect: (T) -> Unit,
 ) {
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(
-            items = items,
-            key = { item -> itemId(item) },
-        ) { item ->
-            val selected = selectedId == itemId(item)
-            Text(
-                text = itemLabel(item),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp)
-                    .clickable { onSelect(item) }
-                    .semantics {
-                        contentDescription = itemLabel(item)
-                    }
-                    .background(
-                        color = if (selected) {
-                            PrayerTimesColors.AccentSoft
-                        } else {
-                            PrayerTimesColors.Surface
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                color = if (selected) {
-                    PrayerTimesColors.Accent
-                } else {
-                    PrayerTimesColors.NeutralText
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) {
-                    FontWeight.SemiBold
-                } else {
-                    FontWeight.Normal
-                },
-            )
-        }
+    items(
+        items = items,
+        key = { item -> itemId(item) },
+    ) { item ->
+        val selected = selectedId == itemId(item)
+        Text(
+            text = itemLabel(item),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp)
+                .clickable { onSelect(item) }
+                .semantics {
+                    contentDescription = itemLabel(item)
+                }
+                .background(
+                    color = if (selected) {
+                        PrayerTimesColors.AccentSoft
+                    } else {
+                        PrayerTimesColors.Surface
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            color = if (selected) {
+                PrayerTimesColors.Accent
+            } else {
+                PrayerTimesColors.NeutralText
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) {
+                FontWeight.SemiBold
+            } else {
+                FontWeight.Normal
+            },
+        )
     }
 }
 
