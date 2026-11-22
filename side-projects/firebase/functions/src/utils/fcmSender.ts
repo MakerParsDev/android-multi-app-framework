@@ -1,4 +1,4 @@
-import * as admin from "firebase-admin";
+import { getMessaging, TokenMessage, TopicMessage } from "firebase-admin/messaging";
 
 /**
  * FCM batch gönderim yardımcısı.
@@ -40,7 +40,7 @@ export async function sendToTokens(
     for (let i = 0; i < tokens.length; i += BATCH_SIZE) {
         const batch = tokens.slice(i, i + BATCH_SIZE);
 
-        const messages: admin.messaging.TokenMessage[] = batch.map((token) => ({
+        const messages: TokenMessage[] = batch.map((token) => ({
             token,
             notification: {
                 title: notification.title,
@@ -56,7 +56,7 @@ export async function sendToTokens(
             },
         }));
 
-        const response = await admin.messaging().sendEach(messages);
+        const response = await getMessaging().sendEach(messages);
 
         totalSuccess += response.successCount;
         totalFailure += response.failureCount;
@@ -86,7 +86,7 @@ export async function sendToTopic(
     notification: NotificationContent,
     data?: Record<string, string>,
 ): Promise<string> {
-    const message: admin.messaging.TopicMessage = {
+    const message: TopicMessage = {
         topic,
         notification: {
             title: notification.title,
@@ -102,5 +102,5 @@ export async function sendToTopic(
         },
     };
 
-    return admin.messaging().send(message);
+    return getMessaging().send(message);
 }

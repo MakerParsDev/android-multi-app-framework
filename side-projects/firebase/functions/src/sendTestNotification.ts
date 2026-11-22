@@ -1,4 +1,5 @@
-import * as admin from "firebase-admin";
+import { getFirestore } from "firebase-admin/firestore";
+import { getMessaging, Message } from "firebase-admin/messaging";
 import { onRequest } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
 import { authenticateAdminRequest } from "./adminAuth";
@@ -77,7 +78,7 @@ export const sendTestNotification = onRequest(
             const title = payload.title?.trim() || "Test Bildirim";
             const bodyText = payload.body?.trim() || "Admin panel test bildirimi";
 
-            const message: admin.messaging.Message = {
+            const message: Message = {
                 token: resolvedTarget.token,
                 data: {
                     title,
@@ -102,7 +103,7 @@ export const sendTestNotification = onRequest(
                 };
             }
 
-            const messageId = await admin.messaging().send(message);
+            const messageId = await getMessaging().send(message);
 
             logger.info("Admin test push sent", {
                 uid: authResult.uid,
@@ -245,7 +246,7 @@ async function resolveTargetDevice(payload: TestPushPayload): Promise<ResolvedTa
         throw new HttpError(400, "Missing target token or installationId");
     }
 
-    const snapshot = await admin.firestore().collection("devices").doc(installationId).get();
+    const snapshot = await getFirestore().collection("devices").doc(installationId).get();
     if (!snapshot.exists) {
         throw new HttpError(404, `Device not found for installationId: ${installationId}`);
     }
