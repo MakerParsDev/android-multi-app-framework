@@ -67,8 +67,8 @@
     },
     {
       "coordinate": "com.google.guava:guava",
-      "version": "33.7.2-jre",
-      "reason": "Reviewed Guava JRE security floor for CVE-2026-102554 / GHSA-xxph-c9ww-hj94 (uncontrolled memory allocation during deserialization), fixed in 33.7.2; retains the Java 9/10 manifest fix and earlier security floors."
+      "version": "33.8.0-jre",
+      "reason": "Advance the reviewed Guava JRE floor to 33.8.0 (2026-11-02), retaining the CVE-2026-102554 / GHSA-xxph-c9ww-hj94 fix from 33.7.2. Upstream release notes document additional HashBiMap and LinkedHashMultimap hash-flooding defenses (forthcoming CVE-2026-118042) and a ForwardingMap.StandardValues final-method compatibility caveat; require exact Gradle/Android and CodeQL checks. https://github.com/google/guava/releases/tag/v33.8.0"
     }
   ],
   "schema_version": 1

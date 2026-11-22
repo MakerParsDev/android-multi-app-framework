@@ -13,7 +13,7 @@ buildscript {
             force("org.bouncycastle:bcprov-jdk18on:1.86")
             force("org.bouncycastle:bcpkix-jdk18on:1.86")
             force("org.bouncycastle:bcutil-jdk18on:1.86")
-            force("com.google.guava:guava:33.7.2-jre")
+            force("com.google.guava:guava:33.8.0-jre")
             force("org.jdom:jdom2:2.0.6.1")
             force("org.bitbucket.b_c:jose4j:0.9.7")
             force("org.apache.commons:commons-lang3:3.18.0")
@@ -56,7 +56,7 @@ allprojects {
     // The app's Play Publisher plugin otherwise resolves vulnerable Guava 32.1.3-jre.
     buildscript {
         configurations.classpath {
-            resolutionStrategy.force("com.google.guava:guava:33.7.2-jre")
+            resolutionStrategy.force("com.google.guava:guava:33.8.0-jre")
         }
     }
     configurations.configureEach {
@@ -64,7 +64,7 @@ allprojects {
             force("org.bouncycastle:bcprov-jdk18on:1.86")
             force("org.bouncycastle:bcpkix-jdk18on:1.86")
             force("org.bouncycastle:bcutil-jdk18on:1.86")
-            force("com.google.guava:guava:33.7.2-jre")
+            force("com.google.guava:guava:33.8.0-jre")
             force("org.jdom:jdom2:2.0.6.1")
             force("org.bitbucket.b_c:jose4j:0.9.7")
             force("org.apache.commons:commons-lang3:3.18.0")
