@@ -1,5 +1,6 @@
-"""Regression: Guava security floor must cover app plugin classpath and version catalog."""
+"""Regressions for Guava and Wire security-floor resolution contracts."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +44,24 @@ class GuavaPluginClasspathTest(unittest.TestCase):
         (self.root / "gradle/libs.versions.toml").write_text('guava = "33.7.1-jre"\n')
         errors = validate_transitive_security_overrides(self.root, OVERRIDES)
         self.assertTrue(any("versions.toml Guava" in error for error in errors), errors)
+
+
+class WireRuntimeAlignmentTest(unittest.TestCase):
+    def test_runtime_and_jvm_share_reviewed_floor_and_all_resolution_scopes(self):
+        root = Path(__file__).resolve().parents[2]
+        policy = json.loads((root / "config/supply-chain-policy.json").read_text())
+        overrides = {
+            entry["coordinate"]: entry
+            for entry in policy["transitive_security_overrides"]
+        }
+        runtime = overrides["com.squareup.wire:wire-runtime"]
+        jvm = overrides["com.squareup.wire:wire-runtime-jvm"]
+        self.assertEqual(runtime["version"], jvm["version"])
+        self.assertEqual(
+            validate_transitive_security_overrides(root, [runtime, jvm]),
+            [],
+            "Both Wire runtimes must be forced to the same reviewed version in each Gradle scope",
+        )
 
 
 if __name__ == "__main__":
