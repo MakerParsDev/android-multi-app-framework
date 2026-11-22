@@ -59,6 +59,20 @@ class TopBannerPlacementTest(unittest.TestCase):
         self.assertNotIn("ReaderBannerPosition.AFTER_VERSES", screen)
         self.assertEqual(screen.count("BannerAd("), 1)
 
+    def test_location_picker_form_and_results_share_a_bounded_scroll_viewport(self):
+        screen = source("feature/prayertimes/src/main/java/com/parsfilo/contentapp/feature/prayertimes/ui/PrayerLocationPickerScreen.kt")
+        body = screen.split("        ) { innerPadding ->", 1)[1].split(
+            "@Composable\nprivate fun StepProgressBar", 1
+        )[0]
+        self.assertEqual(body.count("LazyColumn("), 1)
+        scroll = body.index("LazyColumn(")
+        self.assertLess(body.index("content?.invoke()"), scroll)
+        self.assertLess(scroll, body.index("OutlinedTextField("))
+        self.assertLess(scroll, body.index("wizardList("))
+        self.assertLess(body.rindex("wizardList("), body.index("onClick = onSave"))
+        self.assertIn("modifier = Modifier.weight(1f).fillMaxWidth()", body)
+        self.assertIn("private fun <T> LazyListScope.wizardList(", screen)
+
     def test_native_feed_fallback_cannot_create_an_inline_banner(self):
         native = source("feature/ads/src/main/java/com/parsfilo/contentapp/feature/ads/ui/NativeFeedAdSlot.kt")
         self.assertNotIn("BannerAd(", native)
