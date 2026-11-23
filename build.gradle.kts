@@ -536,6 +536,7 @@ val evaluateRuntimeHealthExampleTask = tasks.register<Exec>("evaluateRuntimeHeal
         "24",
         "--fail-on",
         "hotfix",
+        "--expect-incomplete",
     )
 }
 
