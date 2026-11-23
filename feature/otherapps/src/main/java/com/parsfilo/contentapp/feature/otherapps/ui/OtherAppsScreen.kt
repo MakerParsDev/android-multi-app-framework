@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -197,10 +198,13 @@ fun AppItem(app: OtherApp, onClick: () -> Unit) {
         ) {
             SubcomposeAsyncImage(
                 model = app.appIconUrl,
-                contentDescription = app.appName,
+                // The visible title and named install action already identify this app.
+                // Keep the loaded icon and its fallback initial decorative to TalkBack.
+                contentDescription = null,
                 modifier = Modifier
                     .size(dimens.topBarHeight)
-                    .clip(CircleShape),
+                    .clip(CircleShape)
+                    .clearAndSetSemantics {},
                 contentScale = ContentScale.Crop,
                 loading = {
                     Box(
