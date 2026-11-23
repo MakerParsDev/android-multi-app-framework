@@ -12,6 +12,7 @@ android {
 
     defaultConfig {
         minSdk = requiredToolchainInt("toolchain.android.minSdk")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -45,6 +46,12 @@ dependencies {
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.runner)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     // Explicitly expose FirebaseAuth to KSP in this module
     implementation(libs.firebase.auth) {
