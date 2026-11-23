@@ -27,6 +27,11 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--expected-checkpoint", type=int, choices=(24, 48, 72))
     parser.add_argument("--fail-on", choices=("watch", "hotfix", "rollback"), default="hotfix")
     parser.add_argument("--output-dir", default="build/reports/release-health")
+    parser.add_argument(
+        "--expect-incomplete",
+        action="store_true",
+        help="CI-only: assert the committed synthetic example cannot pass the release gate",
+    )
     return parser.parse_args(argv)
 
 
@@ -67,6 +72,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for error in result["errors"]:
         print("  - INCOMPLETE: %s" % error)
 
+    if args.expect_incomplete:
+        return 0 if result["decision"] == "incomplete" else 1
     if result["decision"] == "incomplete":
         return 2
     return 1 if DECISION_RANK[result["decision"]] >= DECISION_RANK[args.fail_on] else 0

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
@@ -271,6 +272,7 @@ def evaluate_snapshot(
         missing_metrics=missing_metrics,
         metrics_payload=metrics_payload,
     )
+    errors.extend(_validate_metric_evidence(policy, snapshot, required_metrics, metrics_payload))
     if errors:
         decision = "incomplete"
     actions = policy.get("decision_actions", {})
@@ -289,6 +291,96 @@ def evaluate_snapshot(
         "errors": errors,
         "metrics": dict(metrics_payload),
     }
+
+
+def _validate_metric_evidence(
+    policy: Mapping[str, Any],
+    snapshot: Mapping[str, Any],
+    required_metrics: Sequence[str],
+    metrics_payload: Mapping[str, Any],
+) -> List[str]:
+    """Fail closed when a release decision cannot be tied to real per-version measurements."""
+    if snapshot.get("synthetic") is True or snapshot.get("release_revision") == "example-revision":
+        return ["synthetic or example release snapshots cannot be used for acceptance"]
+
+    evidence = snapshot.get("metric_evidence")
+    if not isinstance(evidence, dict):
+        return ["metric_evidence must supply provenance for every required metric"]
+
+    definitions = policy.get("metrics", {})
+    errors: List[str] = []
+    for name in required_metrics:
+        item = evidence.get(name)
+        if not isinstance(item, dict):
+            errors.append("metric_evidence missing for %s" % name)
+            continue
+        expected_source = definitions.get(name, {}).get("source")
+        if item.get("source") != expected_source:
+            errors.append("metric_evidence %s source does not match policy" % name)
+        version = item.get("version_code")
+        if not _is_positive_integer(version) or version != snapshot.get("version_code"):
+            errors.append("metric_evidence %s version_code does not match release" % name)
+        ref = item.get("source_ref")
+        if not isinstance(ref, str) or not ref.strip():
+            errors.append("metric_evidence %s needs a source_ref" % name)
+
+        start = _evidence_date(item.get("start_date"))
+        end = _evidence_date(item.get("end_date"))
+        if start is None or end is None or start > end:
+            errors.append("metric_evidence %s needs a valid date window" % name)
+
+        if name in ("crash_rate", "anr_rate"):
+            if not _is_positive_integer(item.get("sample_size")):
+                errors.append("metric_evidence %s needs measured distinct users" % name)
+        elif name == "new_error_affected_users":
+            sample_size, affected = item.get("sample_size"), item.get("affected_users")
+            if (
+                not _is_positive_integer(sample_size)
+                or not _is_nonnegative_integer(affected)
+                or affected > sample_size
+                or affected != metrics_payload.get(name)
+                or item.get("deduplicated") is not True
+            ):
+                errors.append("metric_evidence %s needs a deduplicated affected-user cohort" % name)
+        else:
+            numerator, denominator = item.get("numerator"), item.get("denominator")
+            if (
+                not _is_nonnegative_integer(numerator)
+                or not _is_positive_integer(denominator)
+                or numerator > denominator
+            ):
+                errors.append("metric_evidence %s needs valid numerator/denominator counts" % name)
+            elif (
+                not _is_number(metrics_payload.get(name))
+                or not math.isclose(
+                    float(metrics_payload[name]), numerator / denominator,
+                    rel_tol=0, abs_tol=0.0001,
+                )
+            ):
+                errors.append("metric_evidence %s measured counts disagree with reported rate" % name)
+            if item.get("paired") is not True:
+                errors.append("metric_evidence %s needs a matched attempt/outcome cohort" % name)
+            if name == "ad_technical_failure_rate" and item.get("no_fill_excluded") is not True:
+                errors.append("metric_evidence %s must exclude normal no-fill" % name)
+
+    return errors
+
+
+def _is_nonnegative_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _is_positive_integer(value: Any) -> bool:
+    return _is_nonnegative_integer(value) and value > 0
+
+
+def _evidence_date(value: Any) -> date | None:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
 
 
 def _resolve_checkpoint_policy(
