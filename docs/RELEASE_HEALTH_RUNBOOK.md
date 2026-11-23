@@ -50,8 +50,10 @@ Release baslamadan once:
 1. Git revision, flavor, version code/name ve Play track'i release kaydina yazin.
 2. `config/runtime-health-snapshot.example.json` dosyasini kopyalayin.
 3. Dosyadaki butun kimlik alanlarini release ile degistirin.
-4. Ilgili checkpoint icin sekiz metrigin tamamini gercek verilerle doldurun.
-5. Snapshot'i yalniz yetkili operasyonel depolamada tutun; secret, hesap tanimlayicisi veya hassas olay verisi repository'ye commit edilmez. Mevcut repository'de otomatik release-health toplama/yayinlama workflow'u yoktur.
+4. Ilgili checkpoint icin sekiz metrigin tamamini gercek verilerle doldurun. Ornek dosyadaki `synthetic: true` degerini sadece gercek olcumlere dayali snapshot icin kaldirin.
+5. Her metrik icin ayni release versionCode'una ait `metric_evidence` kaydi ekleyin: policy'deki `source`, yetkili rapor tanimlayicisi `source_ref`, `version_code` ve ISO `start_date` / `end_date`. Icerik gizliyse sadece erisim kontrollu kayit tanimlayicisi kullanin.
+6. Play Vitals crash/ANR icin `sample_size` olarak o surumun olculmus distinctUsers degerini; yeni issue sayisinda `sample_size`, farkli issue'lar arasinda tekrarsiz `affected_users` ve `deduplicated: true` kullanin. Diger bes oran icin gercek `numerator`, sifirdan buyuk `denominator`, ayni cohort'un uzlastigini bildiren `paired: true` ekleyin. `ad_technical_failure_rate` icin ayrica `no_fill_excluded: true` zorunludur. Hesaplanan oran, metrik degeri ile uyusmalidir.
+7. Snapshot'i yalniz yetkili operasyonel depolamada tutun; secret, hesap tanimlayicisi veya hassas olay verisi repository'ye commit edilmez. Mevcut repository'de otomatik release-health toplama/yayinlama workflow'u yoktur.
 
 Yerel degerlendirme:
 
@@ -62,6 +64,48 @@ python3 scripts/ci/evaluate_release_health.py \
   --expected-checkpoint 24 \
   --fail-on hotfix
 ```
+
+### Kanitli snapshot formati
+
+Asagidaki temsili alanlar, `metrics` altinda bildirilmis oranlari destekler; ornek sayilar ve kaynaklar gercek olcum yerine gecmez:
+
+```json
+"metric_evidence": {
+  "crash_rate": {
+    "source": "play_vitals",
+    "source_ref": "authorized-release-scoped-report-id",
+    "version_code": 53,
+    "start_date": "2026-11-20",
+    "end_date": "2026-11-21",
+    "sample_size": 100
+  },
+  "push_registration_failure_rate": {
+    "source": "ga4_and_firebase_crashlytics",
+    "source_ref": "authorized-matched-cohort-report-id",
+    "version_code": 53,
+    "start_date": "2026-11-20",
+    "end_date": "2026-11-21",
+    "numerator": 2,
+    "denominator": 100,
+    "paired": true
+  }
+}
+```
+
+Ayni `metric_evidence` yapisi toplam sekiz metrik icin gereklidir.
+Tek basina sayisal oran veya `0` artik bir release-health kabul kaniti degildir.
+Eksik, baska versionCode'una ait, birbiriyle uyusmayan veya yanlis kaynaktan
+alinan metrikler `INCOMPLETE` sonucunu uretir. Kanit alanlarindaki
+`paired`, `deduplicated` ve `no_fill_excluded` beyanlarini gercek
+raporlari kontrol etmeden `true` yazmayin. Bu alanlar kanit tutarliligini
+zorunlu kilar; harici kaynaklari kendiliginden dogrulamaz.
+
+Repository'deki `config/runtime-health-snapshot.example.json` **sentetiktir**:
+`synthetic: true` oldugu icin evaluator bilerek `INCOMPLETE` (exit 2)
+doner. CI'daki `evaluateRuntimeHealthExample` gorevi sadece ornegin
+yanlislikla `HEALTHY` sonucuna donusmedigini onaylamak icin
+`--expect-incomplete` kullanir; gercek release kontrolunde bu bayragi
+**kullanmayin**.
 
 `--expected-checkpoint` degerini planlanan kontrol saatine (24, 48 veya 72) ayarlayin.
 Evaluator JSON ve Markdown raporlarini varsayilan olarak

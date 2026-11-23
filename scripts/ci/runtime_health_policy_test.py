@@ -23,6 +23,122 @@ class RuntimeHealthPolicyTest(unittest.TestCase):
         self.policy = load_json(ROOT / "config/runtime-observability-policy.json")
         self.flavors = parse_flavor_packages(ROOT / "buildSrc/src/main/kotlin/FlavorConfig.kt")
         self.snapshot = load_json(ROOT / "config/runtime-health-snapshot.example.json")
+        self.example_snapshot = copy.deepcopy(self.snapshot)
+        self.snapshot["synthetic"] = False
+        self.snapshot["release_revision"] = "a" * 40
+        self.snapshot["metric_evidence"] = self.valid_metric_evidence()
+
+    def test_example_without_provenance_is_incomplete(self) -> None:
+        result = evaluate_snapshot(self.policy, self.example_snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+        self.assertTrue(any("synthetic or example" in error for error in result["errors"]))
+
+    def test_zero_failure_rate_requires_observed_attempts(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["metric_evidence"] = self.valid_metric_evidence()
+        snapshot["metric_evidence"]["billing_verification_failure_rate"]["denominator"] = 0
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+
+    def test_failed_attempts_and_reported_rate_must_agree(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["metric_evidence"] = self.valid_metric_evidence()
+        snapshot["metric_evidence"]["remote_config_failure_rate"]["numerator"] = 5
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+
+    def test_evidence_must_match_exact_release_version_and_source(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["metric_evidence"] = self.valid_metric_evidence()
+        snapshot["metric_evidence"]["anr_rate"]["version_code"] = 62
+        snapshot["metric_evidence"]["crash_rate"]["source"] = "ga4"
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+
+    def test_release_without_metric_evidence_is_incomplete(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        del snapshot["metric_evidence"]
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+        self.assertTrue(any("metric_evidence" in error for error in result["errors"]))
+
+    def test_blank_report_reference_is_incomplete(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["metric_evidence"]["crash_rate"]["source_ref"] = " "
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+
+    def test_new_error_user_count_requires_deduplication(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["metric_evidence"]["new_error_affected_users"]["deduplicated"] = False
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+
+    def test_missing_single_metric_provenance_is_incomplete(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["metric_evidence"].pop("push_registration_failure_rate")
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+
+    def test_ad_no_fill_must_be_explicitly_excluded(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["metric_evidence"]["ad_technical_failure_rate"]["no_fill_excluded"] = False
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+
+    def test_unpaired_ump_cohort_is_incomplete(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["metric_evidence"]["ump_consent_failure_rate"]["paired"] = False
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+
+    def test_invalid_evidence_date_is_incomplete(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["metric_evidence"]["crash_rate"]["start_date"] = "2026-11-32"
+        result = evaluate_snapshot(self.policy, snapshot, self.flavors)
+        self.assertEqual("incomplete", result["decision"])
+
+    def test_invalid_and_missing_distinct_users_are_incomplete(self) -> None:
+        for sample in (0, False, -1, None):
+            with self.subTest(sample=sample):
+                snapshot = copy.deepcopy(self.snapshot)
+                snapshot["metric_evidence"]["crash_rate"]["sample_size"] = sample
+                self.assertEqual(
+                    "incomplete",
+                    evaluate_snapshot(self.policy, snapshot, self.flavors)["decision"],
+                )
+
+    def test_synthetic_snapshot_never_promotes_with_plausible_evidence(self) -> None:
+        snapshot = copy.deepcopy(self.snapshot)
+        snapshot["synthetic"] = True
+        self.assertEqual(
+            "incomplete", evaluate_snapshot(self.policy, snapshot, self.flavors)["decision"]
+        )
+
+    def valid_metric_evidence(self):
+        value = {}
+        for metric, definition in self.policy["metrics"].items():
+            entry = {
+                "source": definition["source"],
+                "source_ref": "test-verified-report",
+                "version_code": self.snapshot["version_code"],
+                "start_date": "2026-11-20",
+                "end_date": "2026-11-21",
+            }
+            if metric in ("crash_rate", "anr_rate"):
+                entry["sample_size"] = 100
+            elif metric == "new_error_affected_users":
+                entry["sample_size"] = 100
+                entry["affected_users"] = self.snapshot["metrics"][metric]
+                entry["deduplicated"] = True
+            else:
+                entry["denominator"] = 100
+                entry["numerator"] = round(self.snapshot["metrics"][metric] * 100)
+                entry["paired"] = True
+                if metric == "ad_technical_failure_rate":
+                    entry["no_fill_excluded"] = True
+            value[metric] = entry
+        return value
 
     def test_repository_policy_is_valid(self) -> None:
         self.assertEqual([], validate_policy(self.policy))
@@ -63,6 +179,7 @@ class RuntimeHealthPolicyTest(unittest.TestCase):
     def test_hotfix_threshold_produces_hotfix(self) -> None:
         snapshot = copy.deepcopy(self.snapshot)
         snapshot["metrics"]["billing_verification_failure_rate"] = 0.05
+        snapshot["metric_evidence"]["billing_verification_failure_rate"]["numerator"] = 5
         result = evaluate_snapshot(self.policy, snapshot, self.flavors)
         self.assertEqual("hotfix", result["decision"])
 
