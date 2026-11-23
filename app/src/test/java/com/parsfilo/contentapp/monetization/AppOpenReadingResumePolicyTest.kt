@@ -32,6 +32,17 @@ class AppOpenReadingResumePolicyTest {
     }
 
     @Test
+    fun quranListBlocksResumeAppOpenBeforeFirstSuraTap() {
+        // Sura rows become interactive immediately below the inline banner.
+        // A delayed full-screen resume ad must not catch their selection tap.
+        assertTrue(isReadingSurfaceForAppOpenResume("quran_sura_list"))
+        assertEquals(
+            AdSuppressReason.CONTENT_IN_PROGRESS,
+            appOpenLatePresentationBlockReason("quran_sura_list", "quran_sura_list", false),
+        )
+    }
+
+    @Test
     fun navigationChangeOrNewActiveReadingInvalidatesPendingAppOpen() {
         assertEquals(
             AdSuppressReason.APP_LIFECYCLE,
@@ -45,7 +56,7 @@ class AppOpenReadingResumePolicyTest {
 
     @Test
     fun unchangedNonReadingRouteKeepsUsualAppOpenEligibility() {
-        assertNull(appOpenLatePresentationBlockReason("quran_sura_list", "quran_sura_list", false))
+        assertNull(appOpenLatePresentationBlockReason("quran_bookmarks", "quran_bookmarks", false))
         assertNull(appOpenLatePresentationBlockReason(null, null, false))
         assertNull(appOpenLatePresentationBlockReason("miracles_list", "miracles_list", false))
     }
@@ -69,7 +80,6 @@ class AppOpenReadingResumePolicyTest {
     fun listAndNonReadingDestinationsRetainEligibleAppOpenPlacements() {
         listOf(
             "miracles_list",
-            "quran_sura_list",
             "quran_bookmarks",
             "settings",
             "message_list",

@@ -56,12 +56,13 @@ data class AdSessionContext(
 /**
  * Keep reading and prayer selection uninterrupted after a brief app/background switch.
  * Most lists and settings retain their normal app-open eligibility, but the
- * prayer-library home list is already an active tap target on resume.
+ * prayer library and Qur'an sura lists are already active tap targets on resume.
  */
 private val appOpenReadingRoutes =
     setOf(
         AppRoute.Content.route,
         AppRoute.PrayerList.route,
+        AppRoute.QuranSuraList.route,
         AppRoute.MiraclesDetail.route.substringBefore('/'),
         AppRoute.PrayerDetail.route.substringBefore('/'),
         AppRoute.QuranSuraDetail.route.substringBefore('/'),
