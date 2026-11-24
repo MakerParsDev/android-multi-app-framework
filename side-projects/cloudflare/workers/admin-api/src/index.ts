@@ -3946,6 +3946,13 @@ async function listScheduledEvents(env: Env): Promise<ScheduledEvent[]> {
   });
 }
 
+class ScheduledEventStateWriteError extends Error {
+  constructor(readonly stage: "recurrence-reset" | "delivery-state") {
+    super("Scheduled event state write not confirmed");
+    this.name = "ScheduledEventStateWriteError";
+  }
+}
+
 async function resetEventSentTimezonesIfNeeded(
   env: Env,
   event: ScheduledEvent,
@@ -3968,7 +3975,10 @@ async function resetEventSentTimezonesIfNeeded(
     updateMask.push("sentTimezones");
   }
 
-  await upsertFirestoreDoc(env, `scheduled_events/${encodeURIComponent(event.id)}`, fields, updateMask);
+  const confirmed = await upsertFirestoreDoc(env, `scheduled_events/${encodeURIComponent(event.id)}`, fields, updateMask);
+  if (!confirmed) {
+    throw new ScheduledEventStateWriteError("recurrence-reset");
+  }
   return {
     ...event,
     sentTimezones: shouldReset ? [] : event.sentTimezones,
@@ -4134,7 +4144,11 @@ async function markEventTimezonesAsSent(
     updateMask.push("status");
   }
 
-  await upsertFirestoreDoc(env, `scheduled_events/${encodeURIComponent(event.id)}`, fields, updateMask);
+  const confirmed = await upsertFirestoreDoc(env, `scheduled_events/${encodeURIComponent(event.id)}`, fields, updateMask);
+  if (!confirmed) {
+    // Delivery may already have occurred. Report the failure, never replay here.
+    throw new ScheduledEventStateWriteError("delivery-state");
+  }
 }
 
 async function processScheduledEvent(env: Env, event: ScheduledEvent): Promise<void> {
@@ -4194,8 +4208,12 @@ async function dispatchScheduledNotifications(env: Env): Promise<void> {
   for (const event of events) {
     try {
       await processScheduledEvent(env, event);
-    } catch {
-      console.error("[admin-api] dispatchNotifications event failed");
+    } catch (error) {
+      if (error instanceof ScheduledEventStateWriteError) {
+        console.error("[admin-api] dispatchNotifications event failed", error.stage);
+      } else {
+        console.error("[admin-api] dispatchNotifications event failed");
+      }
     }
   }
 }

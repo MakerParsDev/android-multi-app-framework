@@ -108,3 +108,82 @@ for(const scenario of ["success","no-devices","recurrence","event-error","list-t
         }finally{mock.restoreAll();mock.timers.reset();}
     });
 }
+
+for (const scenario of ["reset-http", "reset-credentials", "reset-recovery", "reset-continue", "mark-http", "mark-empty-http", "mark-empty-credentials"]) {
+    test("scheduled dispatch requires confirmed state writes: " + scenario, async () => {
+        const {default:worker}=await import("../.test-dist/index.js?state-write="+scenario);
+        mock.timers.enable({apis:["Date"],now});
+        const logs=[],writes=[],sends=[],queries=[];
+        let credentialsBlocked=false;
+        let exchanges=0;
+        let recovered=false;
+        const reset=scenario.startsWith("reset-");
+        const empty=scenario.startsWith("mark-empty");
+        const credentialFailure=scenario.endsWith("-credentials");
+        const secondId="synthetic-second-event";
+        for(const level of ["info","warn","error","log"])mock.method(console,level,(...args)=>logs.push(args));
+        mock.method(globalThis,"fetch",async(url,init={})=>{
+            const address=String(url);
+            if(address==="https://oauth2.googleapis.com/token"){
+                exchanges++;
+                return credentialsBlocked?json({error:detail},403):json({access_token:access,expires_in:credentialFailure?60:3600});
+            }
+            if(address===base+":runQuery"){
+                const query=JSON.parse(init.body).structuredQuery;queries.push(query.from[0].collectionId);
+                if(query.from[0].collectionId==="scheduled_events"){
+                    if(scenario==="reset-credentials")credentialsBlocked=true;
+                    const result=[event(reset)];
+                    if(scenario==="reset-continue"){
+                        const second=event(false);second.document.name=base+"/scheduled_events/"+secondId;result.push(second);
+                    }
+                    return json(result);
+                }
+                if(scenario==="mark-empty-credentials")credentialsBlocked=true;
+                assert.equal(query.from[0].collectionId,"devices");
+                return json(empty?[]:[doc("devices",deviceId,{fcmToken:goodToken,locale:"tr-TR",packageName:pkg})]);
+            }
+            if(address==="https://fcm.googleapis.com/v1/projects/"+project+"/messages:send"){
+                sends.push(JSON.parse(init.body).message);return json({name:"fixture-message"});
+            }
+            if(address.startsWith(base+"/scheduled_events/")&&init.method==="PATCH"){
+                const eventId=address.split("?")[0].split("/").at(-1);
+                const fields=JSON.parse(init.body).fields;
+                writes.push({eventId,fields});
+                if(eventId===id&&!recovered)return json({error:detail+" "+token},403);
+                return json({});
+            }
+            throw new Error("Unexpected synthetic provider route");
+        });
+        try{
+            await worker.scheduled({cron:"0 * * * *"},env);
+            if(reset){
+                if(credentialFailure)assert.equal(exchanges,2,"stop after unconfirmed reset");
+                assert.equal(writes.filter(w=>w.eventId===id).length,credentialFailure?0:1,"must not mark sent after failed reset");
+                if(!credentialFailure)assert.deepEqual(writes[0].fields.sentTimezones,encode([]));
+                assert.deepEqual(sends.map(m=>m.data.eventId),scenario==="reset-continue"?[secondId]:[]);
+                assert.equal(queries.filter(q=>q==="devices").length,scenario==="reset-continue"?1:0);
+                if(scenario==="reset-continue"){
+                    assert.deepEqual(writes[1],{eventId:secondId,fields:fields({sentTimezones:[tz],status:"sent"})});
+                }
+                if(scenario==="reset-recovery"){
+                    recovered=true;
+                    await worker.scheduled({cron:"0 * * * *"},env);
+                    assert.deepEqual(sends.map(m=>m.data.eventId),[id]);
+                    assert.equal(writes.length,3);
+                    assert.deepEqual(writes[1].fields.sentTimezones,encode([]));
+                    assert.deepEqual(writes[2],{eventId:id,fields:fields({sentTimezones:[tz]})});
+                }
+            }else{
+                assert.deepEqual(sends.map(m=>m.token),empty?[]:[goodToken]);
+                assert.equal(writes.length,credentialFailure?0:1,"no automatic write retry");
+                if(!credentialFailure)assert.deepEqual(writes[0],{eventId:id,fields:fields({sentTimezones:[tz],status:"sent"})});
+            }
+            const output=inspect(logs,{depth:8});
+            assert.ok(output.includes("dispatchNotifications event failed"),"unconfirmed state must be visible as failure");
+            assert.ok(output.includes(reset?"recurrence-reset":"delivery-state"),"state failure stage must be visible");
+            for(const marker of [id,secondId,name,topic,detail,access,token,goodToken,deviceId,pkg,title,body,tz]){
+                assert.ok(!output.includes(marker),"private marker in dispatch logs");
+            }
+        }finally{mock.restoreAll();mock.timers.reset();}
+    });
+}
