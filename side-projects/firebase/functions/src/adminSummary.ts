@@ -103,8 +103,8 @@ export const adminGetFlavorHubSummary = onRequest(
                 coverage,
             };
             res.status(200).json(payload);
-        } catch (error) {
-            logger.error("adminGetFlavorHubSummary error", { error, uid: auth.uid });
+        } catch {
+            logger.error("adminGetFlavorHubSummary error");
             res.status(500).json({ error: "Failed to load flavor hub summary" });
         }
     },
@@ -128,8 +128,8 @@ export const adminGetAnalyticsSummary = onRequest(
             const packages = parsePackages(req.body);
             const payload = await loadAnalyticsSummary(packages);
             res.status(200).json(payload);
-        } catch (error) {
-            logger.error("adminGetAnalyticsSummary error", { error, uid: auth.uid });
+        } catch {
+            logger.error("adminGetAnalyticsSummary error");
             res.status(500).json({ error: "Failed to load analytics summary" });
         }
     },
@@ -232,8 +232,8 @@ export const adminGetRevenueSummary = onRequest(
                 loadedAt: new Date().toISOString(),
             };
             res.status(200).json(payload);
-        } catch (error) {
-            logger.error("adminGetRevenueSummary error", { error, uid: auth.uid });
+        } catch {
+            logger.error("adminGetRevenueSummary error");
             res.status(500).json({ error: "Failed to load revenue summary" });
         }
     },
@@ -327,10 +327,8 @@ async function loadCoverageFromDevices(
         return Object.fromEntries(entries);
     } catch (error) {
         logger.warn("loadCoverageFromDevices aggregate failed, using full snapshot fallback", {
-            activeSince: activeSince.toISOString(),
             packageCount: packages.length,
             fallbackReason: isMissingIndexError(error) ? "missing-index" : "aggregate-failure",
-            error: error instanceof Error ? error.message : String(error ?? "unknown"),
         });
 
         const packageSet = new Set(packages);
@@ -399,10 +397,8 @@ async function loadAnalyticsSummary(packages: string[]): Promise<AnalyticsSummar
         };
     } catch (error) {
         logger.warn("loadAnalyticsSummary aggregate failed, using full snapshot fallback", {
-            activeSince: activeSince.toISOString(),
             packageCount: packages.length,
             fallbackReason: isMissingIndexError(error) ? "missing-index" : "aggregate-failure",
-            error: error instanceof Error ? error.message : String(error ?? "unknown"),
         });
         return buildAnalyticsSummaryFallback(packages, activeSince.getTime());
     }
