@@ -85,12 +85,9 @@ export const verifyPurchase = onRequest(
 
             res.status(200).json(verification);
         } catch {
-            // Play API errors can embed the purchase token in the request URL.
-            // Record the operation context only, never the upstream error object.
+            // Upstream errors and request-controlled identifiers may contain
+            // credentials or personal data. Only log the bounded purchase type.
             logger.error("verifyPurchase failed", {
-                uid: authResult.uid,
-                packageName: payload.value.packageName,
-                productId: payload.value.productId,
                 purchaseType: payload.value.purchaseType,
             });
             const fallback: VerifyPurchaseResponse = {
@@ -129,8 +126,9 @@ async function authenticateRequest(authorizationHeader: string | undefined): Pro
             uid: decoded.uid,
             email: decoded.email,
         };
-    } catch (error) {
-        logger.warn("verifyPurchase auth failed", { error });
+    } catch {
+        // Do not serialize upstream errors or token details.
+        logger.warn("verifyPurchase auth failed");
         return { ok: false, statusCode: 401, error: "Invalid Firebase Auth token" };
     }
 }
@@ -147,8 +145,9 @@ async function verifyAppCheckToken(appCheckHeader: string | undefined): Promise<
     try {
         await getAppCheck().verifyToken(token);
         return { ok: true };
-    } catch (error) {
-        logger.warn("verifyPurchase app check failed", { error });
+    } catch {
+        // Do not serialize upstream errors or token details.
+        logger.warn("verifyPurchase app check failed");
         return { ok: false, statusCode: 401, error: "Invalid App Check token" };
     }
 }

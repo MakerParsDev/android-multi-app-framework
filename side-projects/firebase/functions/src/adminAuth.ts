@@ -55,10 +55,8 @@ export async function resolveAdminAccess(uid: string, email?: string): Promise<A
 
     if (isAllowlistedEmail(normalizedEmail)) {
         await upsertAdminDoc(uid, email);
-        logger.info("Admin access granted via ADMIN_ALLOWED_EMAILS fallback", {
-            uid,
-            email,
-        });
+        // Keep the operational event, not the account identity.
+        logger.info("Admin access granted via ADMIN_ALLOWED_EMAILS fallback");
         return {
             authorized: true,
             source: "allowlist",
@@ -97,8 +95,9 @@ export async function authenticateAdminRequest(
         }
 
         return { ok: false, statusCode: 403, error: "User is not in admins whitelist" };
-    } catch (error) {
-        logger.warn("Admin auth verification failed", { error });
+    } catch {
+        // SDK errors may include account or credential details.
+        logger.warn("Admin auth verification failed");
         return { ok: false, statusCode: 401, error: "Invalid Firebase Auth token" };
     }
 }

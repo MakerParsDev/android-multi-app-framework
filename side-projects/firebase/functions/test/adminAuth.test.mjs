@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 const { deleteApp, getApp, getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
+const logger = require("firebase-functions/logger");
 
 const ALLOWLIST_EMAIL = "bootstrap@example.invalid";
 process.env.ADMIN_ALLOWED_EMAILS = ALLOWLIST_EMAIL;
@@ -90,7 +91,9 @@ test("unknown, non-allowlisted users are denied", async () => {
   assert.equal(writes.length, 0);
 });
 
-test("missing allowlisted admin documents retain the intended bootstrap path", async () => {
+test("missing allowlisted admin documents retain the intended bootstrap path without logging identity", async () => {
+  const logs = [];
+  mock.method(logger, "info", (...args) => logs.push(args));
   const writes = stubAdminDocument(null);
   const result = await resolveAdminAccess("test-admin", ALLOWLIST_EMAIL);
   assert.equal(result.authorized, true);
@@ -99,6 +102,7 @@ test("missing allowlisted admin documents retain the intended bootstrap path", a
   assert.equal(writes[0].data.role, "admin");
   assert.equal(writes[0].data.enabled, true);
   assert.deepEqual(writes[0].options, { merge: true });
+  assert.deepEqual(logs, [["Admin access granted via ADMIN_ALLOWED_EMAILS fallback"]]);
 });
 
 
@@ -128,4 +132,23 @@ test("revoked, disabled and deleted accounts cannot enter the admin authorizatio
   assert.equal(writes.length, 1, "a valid allowlisted account may still bootstrap");
   assert.equal(calls.length, 4);
   assert.ok(calls.every(call => call.checkRevoked === true));
+});
+
+test("admin auth errors never log SDK error details or request identifiers", async () => {
+  const logs = [];
+  mock.method(logger, "warn", (...args) => logs.push(args));
+  const auth = getAuth();
+  const writes = stubAdminDocument(null);
+  const error = Object.assign(new Error("synthetic-id-token synthetic@example.invalid"), {
+    code: "auth/id-token-revoked",
+    response: { config: { headers: { Authorization: "Bearer synthetic-id-token" } } },
+  });
+  mock.method(auth, "verifyIdToken", async (_token, checkRevoked) => {
+    assert.equal(checkRevoked, true);
+    throw error;
+  });
+  const result = await authenticateAdminRequest("Bearer synthetic-id-token");
+  assert.deepEqual(result, { ok: false, statusCode: 401, error: "Invalid Firebase Auth token" });
+  assert.equal(writes.length, 0);
+  assert.deepEqual(logs, [["Admin auth verification failed"]]);
 });
