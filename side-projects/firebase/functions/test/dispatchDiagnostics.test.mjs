@@ -19,7 +19,7 @@ const markers = [id, name, topic, detail, token, goodToken, deviceId, pkg, title
 const fixture = { type: "daily", name, topic, localDeliveryTime: "12:00", targetTimezones: [tz],
     packages: [pkg], title: {tr:title}, body: {tr:body}, status: "scheduled", sentTimezones: [] };
 function snapshot(data) { return { exists:true, data:()=>data }; }
-for (const scenario of ["success","no-devices","recurrence","event-error","list-error","continue-after-error"]) {
+for (const scenario of ["success","no-devices","recurrence","event-error","list-error","continue-after-error","cleanup-query-error","cleanup-commit-error"]) {
     test("dispatch keeps delivery behavior with bounded diagnostics: "+scenario, async () => {
         const owned = getApps().length===0;
         if (owned) initializeApp({projectId:"demo-dispatch-safety"});
@@ -33,6 +33,7 @@ for (const scenario of ["success","no-devices","recurrence","event-error","list-
             {fcmToken:token,locale:"tr-TR",packageName:pkg},
             {fcmToken:"excluded-token",locale:"tr-TR",packageName:"com.other"}];
         let reads=0;
+        const cleanupFailure=scenario.startsWith("cleanup-");
         mock.timers.enable({apis:["Date"],now});
         for(const level of ["info","warn","error"]) mock.method(logger,level,(...args)=>logs.push(args));
         mock.method(db,"collection",collection=>{
@@ -40,7 +41,8 @@ for (const scenario of ["success","no-devices","recurrence","event-error","list-
                 where:(field,op,value)=>({get:async()=>{
                     assert.deepEqual([field,op,value],["status","==","scheduled"]);
                     if(scenario==="list-error") throw new Error(detail+" "+token);
-                    return {empty:false,size:docs.length,docs};
+                    const scheduled=docs.filter(d=>events.get(d.id).status==="scheduled");
+                    return {empty:scheduled.length===0,size:scheduled.length,docs:scheduled};
                 }}),
                 doc:eventId=>({id:eventId}),
             };
@@ -48,7 +50,10 @@ for (const scenario of ["success","no-devices","recurrence","event-error","list-
             return {where:(field,op,value)=>{
                 if(field==="fcmToken"){
                     assert.deepEqual([op,value],["in",[token]]);
-                    return {get:async()=>({empty:false,size:1,forEach:cb=>cb({ref:{id:deviceId}})})};
+                    return {get:async()=>{
+                        if(scenario==="cleanup-query-error")throw new Error(detail+" "+token);
+                        return {empty:false,size:1,forEach:cb=>cb({ref:{id:deviceId}})};
+                    }};
                 }
                 assert.deepEqual([field,op,value],["timezone","in",[tz]]);
                 return {where:(f,o,v)=>({get:async()=>{
@@ -64,7 +69,7 @@ for (const scenario of ["success","no-devices","recurrence","event-error","list-
             get:async ref=>snapshot(events.get(ref.id)),
             update:(ref,data)=>{updates.push({id:ref.id,data});events.set(ref.id,{...events.get(ref.id),...data});},
         }));
-        mock.method(db,"batch",()=>({delete:ref=>deleted.push(ref.id),commit:async()=>[]}));
+        mock.method(db,"batch",()=>({delete:ref=>deleted.push(ref.id),commit:async()=>{if(scenario==="cleanup-commit-error")throw new Error(detail+" "+deviceId);return [];}}));
         mock.method(messaging,"sendEach",async messages=>{
             sent.push(...messages);
             return {successCount:1,failureCount:1,responses:[{success:true},{success:false,error:{code:"messaging/registration-token-not-registered",message:detail}}]};
@@ -73,13 +78,13 @@ for (const scenario of ["success","no-devices","recurrence","event-error","list-
             const res={status(code){this.code=code;return this;},send(){}};
             await dispatchNotifications({header:()=>undefined},res);
             assert.equal(res.code,scenario==="list-error"?500:200);
-            const delivery=["success","recurrence","continue-after-error"].includes(scenario);
+            const delivery=["success","recurrence","continue-after-error","cleanup-query-error","cleanup-commit-error"].includes(scenario);
             assert.deepEqual(sent.map(m=>m.token),delivery?[goodToken,token]:[]);
             for(const m of sent){
                 assert.deepEqual(m.notification,{title,body});
                 assert.deepEqual(m.data,{type:"daily",eventId:scenario==="continue-after-error"?id+"-next":id});
             }
-            assert.deepEqual(deleted,delivery?[deviceId]:[]);
+            assert.deepEqual(deleted,delivery&&scenario!=="cleanup-query-error"?[deviceId]:[]);
             if(scenario==="recurrence"){
                 assert.equal(updates.length,2);
                 assert.deepEqual(updates[0].data.sentTimezones,[]);
@@ -88,7 +93,15 @@ for (const scenario of ["success","no-devices","recurrence","event-error","list-
             }else if(delivery||scenario==="no-devices"){
                 assert.deepEqual(updates,[{id:scenario==="continue-after-error"?id+"-next":id,data:{sentTimezones:[tz],status:"sent"}}]);
             }else assert.deepEqual(updates,[]);
+            if(cleanupFailure){
+                await dispatchNotifications({header:()=>undefined},res);
+                assert.equal(res.code,200);
+                assert.equal(sent.length,2,"confirmed delivery state prevents replay");
+                assert.equal(updates.length,1);
+                assert.equal(reads,1);
+            }
             const output=inspect(logs,{depth:8});
+            if(cleanupFailure)assert.ok(output.includes("Invalid token cleanup failed"),"cleanup failure must remain observable");
             for(const marker of markers) assert.ok(!output.includes(marker),"private marker in dispatch logs");
             assert.ok(logs.length>0);
             if(scenario==="list-error") assert.ok(output.includes("Scheduled notification dispatch failed"));

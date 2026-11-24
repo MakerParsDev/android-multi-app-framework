@@ -4192,7 +4192,13 @@ async function processScheduledEvent(env: Env, event: ScheduledEvent): Promise<v
   }
 
   if (invalidTokens.length > 0) {
-    await cleanupInvalidTokens(env, Array.from(new Set(invalidTokens)));
+    try {
+      await cleanupInvalidTokens(env, Array.from(new Set(invalidTokens)));
+    } catch {
+      // Delivery has already been attempted. A cleanup failure must not
+      // prevent persisting its state or cause successful sends to be replayed.
+      console.warn("[admin-api] invalid token cleanup failed");
+    }
   }
 
   await markEventTimezonesAsSent(env, effectiveEvent, eligibleTimezones);
