@@ -80,12 +80,7 @@ export const adminGetRemoteConfig = onRequest(
             const rcResponse = await fetchRemoteConfigTemplate(projectId, accessToken);
 
             if (!rcResponse.ok) {
-                const body = await rcResponse.text().catch(() => "");
-                logger.error("Remote Config fetch failed", {
-                    status: rcResponse.status,
-                    body,
-                    uid: auth.uid,
-                });
+                logger.error("Remote Config fetch failed", { status: rcResponse.status });
                 res.status(502).json({ error: `Remote Config API: HTTP ${rcResponse.status}` });
                 return;
             }
@@ -94,7 +89,6 @@ export const adminGetRemoteConfig = onRequest(
             const template = await rcResponse.json() as RemoteConfigTemplate;
 
             logger.info("adminGetRemoteConfig success", {
-                uid: auth.uid,
                 paramCount: countParameters(template),
             });
 
@@ -105,8 +99,8 @@ export const adminGetRemoteConfig = onRequest(
                 version: template.version ?? null,
                 etag,
             });
-        } catch (error) {
-            logger.error("adminGetRemoteConfig error", { error });
+        } catch {
+            logger.error("adminGetRemoteConfig error");
             res.status(500).json({ error: "Failed to fetch Remote Config" });
         }
     },
@@ -154,18 +148,17 @@ export const adminUpdateRemoteConfig = onRequest(
             const currentResponse = await fetchRemoteConfigTemplate(projectId, accessToken);
 
             if (!currentResponse.ok) {
-                const bodyText = await currentResponse.text().catch(() => "");
-                logger.error("Remote Config prefetch failed", {
-                    status: currentResponse.status,
-                    body: bodyText,
-                    uid: auth.uid,
-                    key,
-                });
+                logger.error("Remote Config prefetch failed", { status: currentResponse.status });
                 res.status(502).json({ error: `Remote Config API: HTTP ${currentResponse.status}` });
                 return;
             }
 
-            const etag = currentResponse.headers.get("etag") ?? "*";
+            const etag = currentResponse.headers.get("etag")?.trim();
+            if (!etag || etag === "*") {
+                logger.warn("Remote Config update blocked: missing concrete ETag");
+                res.status(502).json({ error: "Remote Config version unavailable. Refresh and try again." });
+                return;
+            }
             const currentTemplate = await currentResponse.json() as RemoteConfigTemplate;
             const parameters = { ...(currentTemplate.parameters ?? {}) };
             const parameterGroups = cloneParameterGroups(currentTemplate.parameterGroups);
@@ -209,21 +202,15 @@ export const adminUpdateRemoteConfig = onRequest(
             );
 
             if (!updateResponse.ok) {
-                const bodyText = await updateResponse.text().catch(() => "");
-                logger.error("Remote Config update failed", {
-                    status: updateResponse.status,
-                    body: bodyText,
-                    uid: auth.uid,
-                    key,
-                });
+                logger.error("Remote Config update failed", { status: updateResponse.status });
                 res.status(502).json({ error: `Remote Config API: HTTP ${updateResponse.status}` });
                 return;
             }
 
-            logger.info("adminUpdateRemoteConfig success", { uid: auth.uid, key, groupName: resolvedLocation.groupName ?? null });
+            logger.info("adminUpdateRemoteConfig success", { grouped: Boolean(resolvedLocation.groupName) });
             res.status(200).json({ success: true, key, groupName: resolvedLocation.groupName ?? null });
-        } catch (error) {
-            logger.error("adminUpdateRemoteConfig error", { error, key, uid: auth.uid });
+        } catch {
+            logger.error("adminUpdateRemoteConfig error");
             res.status(500).json({ error: "Failed to update Remote Config" });
         }
     },
