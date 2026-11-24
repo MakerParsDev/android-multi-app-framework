@@ -156,7 +156,11 @@ automatically remove subcollections.
 **Do not trigger any of these deletes for a demonstration, automated test
 against production, casual chat instruction, or unverified request.**
 Validate implementation with emulator/fake records first if automation is
-introduced later. This document neither executes nor grants permission to
+introduced later. The demo-only rehearsal also verifies that enabled and
+disabled admin grant records and synthetic allowlisted accounts without a
+grant stop before linked-record or Auth deletion. These fixtures do not
+inspect the deployed allowlists, grant actual access, or prove production
+identity verification. This document neither executes nor grants permission to
 process real user data or to send external support messages.
 
 ## Acceptance for #878 and Google Play Data Safety
