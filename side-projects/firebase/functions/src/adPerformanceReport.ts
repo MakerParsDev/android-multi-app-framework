@@ -118,7 +118,12 @@ export const generateAdPerformanceWeeklyReport = onSchedule(
         retryCount: 0,
     },
     async () => {
-        await generateAndStoreWeeklyReport("scheduler");
+        try {
+            await generateAndStoreWeeklyReport("scheduler");
+        } catch {
+            logger.error("Ad performance scheduled report failed");
+            throw new Error("Ad performance scheduled report failed");
+        }
     },
 );
 
@@ -173,13 +178,10 @@ export const adPerformance = onRequest(
                 });
                 return;
             }
-            res.status(200).json(snap.data());
-        } catch (error) {
+            res.status(200).json(sanitizeStoredReportIssues(snap.data() ?? {}));
+        } catch {
             logger.error("adPerformance request failed", {
-                uid: authResult.uid,
-                email: authResult.email,
-                requestType,
-                error,
+                requestType: requestType === "today" || requestType === "refresh" ? requestType : "report",
             });
             res.status(500).json({ error: "Failed to load ad performance data" });
         }
@@ -230,8 +232,6 @@ async function generateAndStoreWeeklyReport(
         logger.info("Ad performance weekly report generated", {
             revision: AD_PERFORMANCE_DEPLOY_REVISION,
             source,
-            actor,
-            accountName,
             alerts: report.alerts.length,
             requests: report.totals.adRequests,
             earningsTry: report.totals.earningsTry,
@@ -243,12 +243,68 @@ async function generateAndStoreWeeklyReport(
             status: "error",
             totals: zeroTotals(),
             alerts: [],
-            issue: error instanceof Error ? error.message : "Unknown report generation error",
+            issue: safeAdReportIssue(error),
         };
         await persistReport(report, source, actor);
-        logger.error("Ad performance report generation failed", { source, actor, error });
+        logger.error("Ad performance report generation failed", { source, issue: report.issue });
         return report;
     }
+}
+
+// Only bounded, actionable messages may cross the report boundary. The
+// input may contain credentials, account identifiers or a legacy SDK error.
+function safeAdReportIssue(error: unknown): string {
+    const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+    const normalized = message.toLowerCase();
+    if (normalized.includes("oauth client was deleted") || normalized.includes("deleted_client")) {
+        return "AdMob token refresh failed: OAuth client was deleted.";
+    }
+    if (normalized.includes("requires an index")) {
+        return "Firestore query requires an index. Check index configuration.";
+    }
+    if (message.startsWith("AdMob token refresh failed")) {
+        return "AdMob token refresh failed. Check OAuth configuration and retry.";
+    }
+    if (message.startsWith("AdMob accounts fetch failed")) {
+        return "AdMob accounts fetch failed. Check account access and retry.";
+    }
+    if (message.startsWith("AdMob app-version report fetch failed")) {
+        return "AdMob app-version report fetch failed. Try again later.";
+    }
+    if (message.startsWith("AdMob report fetch failed")) {
+        return "AdMob report fetch failed. Try again later.";
+    }
+    switch (message) {
+        case "Missing AdMob env (ADMOB_CLIENT_ID/SECRET/REFRESH_TOKEN)":
+        case "Missing app catalog for latest-version report":
+        case "No ad performance report found yet.":
+        case "AdMob accounts fetch succeeded but no accessible account was returned":
+        case "Missing FIREBASE_SERVICE_ACCOUNT_JSON for Play latest-version lookup":
+        case "Firestore data unavailable. Try again later.":
+        case "Firestore read quota exhausted":
+            return message;
+        default:
+            return "Ad performance report unavailable. Try again later.";
+    }
+}
+
+function sanitizeStoredReportIssues(report: Record<string, unknown>): Record<string, unknown> {
+    const sanitized = { ...report };
+    if (typeof sanitized.issue === "string" && sanitized.issue) {
+        sanitized.issue = safeAdReportIssue(sanitized.issue);
+    } else {
+        delete sanitized.issue;
+    }
+    if (sanitized.today && typeof sanitized.today === "object" && !Array.isArray(sanitized.today)) {
+        const today = { ...(sanitized.today as Record<string, unknown>) };
+        if (typeof today.issue === "string" && today.issue) {
+            today.issue = safeAdReportIssue(today.issue);
+        } else {
+            delete today.issue;
+        }
+        sanitized.today = today;
+    }
+    return sanitized;
 }
 
 async function generateTodayReport(): Promise<TodayPayload> {
@@ -298,11 +354,12 @@ async function generateTodayReport(): Promise<TodayPayload> {
             },
         };
     } catch (error) {
+        logger.warn("Ad performance daily report failed", { issue: safeAdReportIssue(error) });
         return {
             ...reportBase,
             status: "error",
             totals: zeroTotals(),
-            issue: error instanceof Error ? error.message : "Unknown report generation error",
+            issue: safeAdReportIssue(error),
         };
     }
 }
@@ -435,7 +492,6 @@ async function resolveAccountName(config: AdMobConfig, accessToken: string): Pro
     if (!config.preferredAccountName) {
         const selected = accessibleAccounts[0];
         logger.warn("ADMOB_PUBLISHER_ID missing, using first accessible AdMob account", {
-            selectedAccount: selected,
             accountCount: accessibleAccounts.length,
         });
         return selected;
@@ -447,8 +503,6 @@ async function resolveAccountName(config: AdMobConfig, accessToken: string): Pro
 
     const selected = accessibleAccounts[0];
     logger.warn("ADMOB_PUBLISHER_ID is not accessible by current OAuth token, using fallback account", {
-        preferredAccount: config.preferredAccountName,
-        selectedAccount: selected,
         accountCount: accessibleAccounts.length,
     });
     return selected;
