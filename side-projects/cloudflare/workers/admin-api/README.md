@@ -20,6 +20,14 @@ Cron jobs (Cloudflare Scheduler):
 - `0 * * * *` → `dispatchNotifications` (hourly)
 - `15 7 * * 1` → weekly AdMob ad performance generation/persistence
 
+## Remote Config editor contract
+
+- Read the template with `GET /adminGetRemoteConfig`. Keep its returned `etag` with the displayed snapshot.
+- Send that exact version as `expectedEtag` with the parameter key, value, optional description and group name in `POST /adminUpdateRemoteConfig`.
+- Missing, blank or wildcard editor versions return HTTP 400; a missing provider version returns HTTP 502. A stale editor version or provider conflict returns HTTP 409. Do not automatically retry a rejected edit: refresh, review the current template and reapply the intended change.
+- The proxy compares the editor version with the fresh template and uses the matching ETag for its conditional PUT. Firebase Functions implements the same contract.
+- Coordinate the admin panel and API release. Verify the new panel sends the version before enforcing the new API contract; older cached clients are deliberately blocked rather than allowed to overwrite newer edits. Verify the stale-editor rejection with a synthetic fixture and confirm rollback versions before live publication.
+
 ## Local dev
 
 ```bash

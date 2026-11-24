@@ -127,6 +127,7 @@ export const adminUpdateRemoteConfig = onRequest(
         const value = typeof body.value === "string" ? body.value : "";
         const description = typeof body.description === "string" ? body.description : undefined;
         const requestedGroupName = typeof body.groupName === "string" ? body.groupName.trim() : "";
+        const expectedEtag = typeof body.expectedEtag === "string" ? body.expectedEtag.trim() : "";
 
         if (!key) {
             res.status(400).json({ error: "key is required" });
@@ -135,6 +136,11 @@ export const adminUpdateRemoteConfig = onRequest(
 
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
             res.status(400).json({ error: "Invalid Remote Config key format" });
+            return;
+        }
+
+        if (!expectedEtag || expectedEtag === "*") {
+            res.status(400).json({ error: "Remote Config version required. Refresh before saving." });
             return;
         }
 
@@ -157,6 +163,11 @@ export const adminUpdateRemoteConfig = onRequest(
             if (!etag || etag === "*") {
                 logger.warn("Remote Config update blocked: missing concrete ETag");
                 res.status(502).json({ error: "Remote Config version unavailable. Refresh and try again." });
+                return;
+            }
+            if (etag !== expectedEtag) {
+                logger.warn("Remote Config update blocked: stale editor version");
+                res.status(409).json({ error: "Remote Config changed. Refresh before saving again." });
                 return;
             }
             const currentTemplate = await currentResponse.json() as RemoteConfigTemplate;
@@ -203,6 +214,10 @@ export const adminUpdateRemoteConfig = onRequest(
 
             if (!updateResponse.ok) {
                 logger.error("Remote Config update failed", { status: updateResponse.status });
+                if (updateResponse.status === 409 || updateResponse.status === 412) {
+                    res.status(409).json({ error: "Remote Config changed. Refresh before saving again." });
+                    return;
+                }
                 res.status(502).json({ error: `Remote Config API: HTTP ${updateResponse.status}` });
                 return;
             }

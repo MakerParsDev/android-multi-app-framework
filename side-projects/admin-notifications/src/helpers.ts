@@ -320,6 +320,32 @@ export async function fetchAdminFunctionJson<T>(
   return responseBody as T;
 }
 
+export function hasRemoteConfigVersion(etag: string): boolean {
+  const version = etag.trim();
+  return version !== "" && version !== "*";
+}
+
+export async function saveRemoteConfigVersion(
+  endpoint: string,
+  entry: RemoteConfigEntry,
+  expectedEtag: string,
+): Promise<void> {
+  if (!hasRemoteConfigVersion(expectedEtag)) {
+    throw new Error("Remote Config version required. Refresh before saving.");
+  }
+  await fetchAdminFunctionJson({
+    endpoint,
+    method: "POST",
+    body: {
+      key: entry.key,
+      value: entry.value,
+      description: entry.description,
+      groupName: entry.groupKey,
+      expectedEtag: expectedEtag.trim(),
+    },
+  });
+}
+
 function inferRemoteConfigValueType(value: string): RemoteConfigEntry["valueType"] {
   const trimmed = value.trim();
   if (trimmed === "true" || trimmed === "false") return "boolean";

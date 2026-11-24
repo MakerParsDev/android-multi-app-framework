@@ -23,6 +23,8 @@ import {
   parseEvent,
   parseDeviceFinderItem,
   parseRemoteConfigEntries,
+  hasRemoteConfigVersion,
+  saveRemoteConfigVersion,
   formFromRecord,
   buildEventPayload,
   validateForm,
@@ -607,6 +609,7 @@ export default function App() {
 
   const loadRemoteConfig = useCallback(async () => {
     setRemoteConfigLoading(true);
+    setRemoteConfigEtag("");
     setRemoteConfigError("");
     try {
       const template = await fetchAdminFunctionJson<RemoteConfigTemplateResponse>({
@@ -626,42 +629,28 @@ export default function App() {
   }, []);
 
   const saveRemoteConfigEntry = useCallback(async (entry: RemoteConfigEntry) => {
+    if (remoteConfigLoading || remoteConfigSavingKey !== null || !hasRemoteConfigVersion(remoteConfigEtag)) {
+      return;
+    }
     setRemoteConfigSavingKey(entry.key);
     setRemoteConfigError("");
     setRemoteConfigMessage("");
     try {
-      const response = await fetch(`${functionsBaseUrl}/adminUpdateRemoteConfig`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          key: entry.key,
-          value: entry.value,
-          description: entry.description,
-          groupName: entry.groupKey,
-        }),
-      });
-      let responseBody: unknown = null;
-      try {
-        responseBody = await response.json();
-      } catch {
-        responseBody = null;
-      }
-      if (!response.ok) {
-        throw new Error(
-          summarizeApiError(responseBody, `HTTP ${response.status}: Failed to update Remote Config`),
-        );
-      }
-
+      await saveRemoteConfigVersion(
+        `${functionsBaseUrl}/adminUpdateRemoteConfig`,
+        entry,
+        remoteConfigEtag,
+      );
       setRemoteConfigMessage(`Saved ${entry.key}.`);
       await loadRemoteConfig();
     } catch (e) {
-      console.error(e);
+      // Retain the draft, but require an explicit refresh before another save.
+      setRemoteConfigEtag("");
       setRemoteConfigError(e instanceof Error ? e.message : "Failed to update Remote Config.");
     } finally {
       setRemoteConfigSavingKey(null);
     }
-  }, [loadRemoteConfig]);
+  }, [loadRemoteConfig, remoteConfigEtag, remoteConfigLoading, remoteConfigSavingKey]);
 
   useEffect(() => {
     if (activeTab !== "remote-config") return;

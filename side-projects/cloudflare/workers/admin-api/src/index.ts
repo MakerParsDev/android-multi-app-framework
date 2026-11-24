@@ -4238,12 +4238,17 @@ async function handleAdminUpdateRemoteConfig(request: Request, env: Env): Promis
   const value = typeof body.value === "string" ? body.value : "";
   const description = typeof body.description === "string" ? body.description : undefined;
   const requestedGroupName = typeof body.groupName === "string" ? body.groupName.trim() : "";
+  const expectedEtag = typeof body.expectedEtag === "string" ? body.expectedEtag.trim() : "";
 
   if (!key) {
     return jsonResponse({ error: "key is required" }, 400);
   }
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
     return jsonResponse({ error: "Invalid Remote Config key format" }, 400);
+  }
+
+  if (!expectedEtag || expectedEtag === "*") {
+    return jsonResponse({ error: "Remote Config version required. Refresh before saving." }, 400);
   }
 
   try {
@@ -4262,6 +4267,10 @@ async function handleAdminUpdateRemoteConfig(request: Request, env: Env): Promis
     if (!etag || etag === "*") {
       console.warn("[admin-api] Remote Config update blocked: missing concrete ETag");
       return jsonResponse({ error: "Remote Config version unavailable. Refresh and try again." }, 502);
+    }
+    if (etag !== expectedEtag) {
+      console.warn("[admin-api] Remote Config update blocked: stale editor version");
+      return jsonResponse({ error: "Remote Config changed. Refresh before saving again." }, 409);
     }
     const currentTemplate = (await prefetched.response.json()) as RemoteConfigTemplate;
     const parameters = { ...(currentTemplate.parameters ?? {}) };
@@ -4305,6 +4314,9 @@ async function handleAdminUpdateRemoteConfig(request: Request, env: Env): Promis
 
     if (!updateResponse.ok) {
       console.error("[admin-api] Remote Config update failed", updateResponse.status);
+      if (updateResponse.status === 409 || updateResponse.status === 412) {
+        return jsonResponse({ error: "Remote Config changed. Refresh before saving again." }, 409);
+      }
       return jsonResponse({ error: `Remote Config API: HTTP ${updateResponse.status}` }, 502);
     }
 

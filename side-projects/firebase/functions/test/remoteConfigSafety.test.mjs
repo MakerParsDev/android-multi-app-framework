@@ -27,7 +27,17 @@ const template = {
   version: { versionNumber: "3" },
 };
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
-const requestBody = { key: keyName, groupName, value };
+const requestBody = { key: keyName, groupName, value, expectedEtag: etag };
+function editBody(scenario) {
+  if (scenario === "missing-client-version") {
+    const { expectedEtag, ...body } = requestBody;
+    return body;
+  }
+  if (scenario === "blank-client-version") return { ...requestBody, expectedEtag: " " };
+  if (scenario === "wildcard-client-version") return { ...requestBody, expectedEtag: "*" };
+  if (scenario === "stale-client-version") return { ...requestBody, expectedEtag: '"older-version"' };
+  return requestBody;
+}
 function providerResponse(scenario, options, calls) {
   const method = options.method;
   calls.push(method);
@@ -55,9 +65,11 @@ function providerResponse(scenario, options, calls) {
   });
   if (scenario === "transport-put") throw new Error(detail + " " + token);
   if (scenario === "conflict") return json({ error: detail + " " + value }, 409);
+  if (scenario === "precondition") return json({ error: detail + " " + value }, 412);
   return json({});
 }
-const cases = ["get-error", "prefetch-error", "conflict", "missing", "blank", "wildcard",
+const cases = ["get-error", "prefetch-error", "conflict", "precondition", "missing", "blank", "wildcard",
+  "missing-client-version", "blank-client-version", "wildcard-client-version", "stale-client-version",
   "transport-get", "transport-put", "get-success", "update-success"];
 const isGet = (scenario) => ["get-error", "transport-get", "get-success"].includes(scenario);
 function checkResult(scenario, status, body, calls) {
@@ -73,9 +85,17 @@ function checkResult(scenario, status, body, calls) {
     assert.equal(status, 502);
     assert.deepEqual(body, { error: "Remote Config version unavailable. Refresh and try again." });
     assert.deepEqual(calls, ["GET"], "no update without a concrete ETag");
-  } else if (scenario === "conflict") {
-    assert.equal(status, 502);
-    assert.deepEqual(body, { error: "Remote Config API: HTTP 409" });
+  } else if (["missing-client-version", "blank-client-version", "wildcard-client-version"].includes(scenario)) {
+    assert.equal(status, 400);
+    assert.deepEqual(body, { error: "Remote Config version required. Refresh before saving." });
+    assert.deepEqual(calls, [], "no provider calls for unversioned edits");
+  } else if (scenario === "stale-client-version") {
+    assert.equal(status, 409);
+    assert.deepEqual(body, { error: "Remote Config changed. Refresh before saving again." });
+    assert.deepEqual(calls, ["GET"], "no update after an intervening edit");
+  } else if (["conflict", "precondition"].includes(scenario)) {
+    assert.equal(status, 409);
+    assert.deepEqual(body, { error: "Remote Config changed. Refresh before saving again." });
     assert.deepEqual(calls, ["GET", "PUT"], "no forced retry");
   } else if (scenario.startsWith("transport")) {
     assert.equal(status, 500);
@@ -128,7 +148,7 @@ for (const item of cases) {
   test("Remote Config guards and safe diagnostics: " + item, async () => {
     scenario = item;
     const headers = { "content-type": "application/json", authorization: "Bearer synthetic-auth" };
-    const req = { method: isGet(scenario) ? "GET" : "POST", headers, body: requestBody,
+    const req = { method: isGet(scenario) ? "GET" : "POST", headers, body: editBody(scenario),
       get(key) { return headers[key.toLowerCase()]; } };
     const res = { status(code) { this.code = code; return this; },
       json(payload) { this.payload = payload; return this; },
@@ -136,7 +156,9 @@ for (const item of cases) {
     const beforeLogs = logs.length, beforeCalls = calls.length;
     await (isGet(scenario) ? adminGetRemoteConfig : adminUpdateRemoteConfig)(req, res);
     checkResult(scenario, res.code, res.payload, calls.slice(beforeCalls));
-    assert.ok(logs.length > beforeLogs, "operation remains observable");
+    if (!scenario.endsWith("client-version") || scenario === "stale-client-version") {
+      assert.ok(logs.length > beforeLogs, "operation remains observable");
+    }
     checkLogs(logs.slice(beforeLogs));
     if (res.code !== 200) {
       for (const marker of [detail, token, value, email]) assert.ok(!JSON.stringify(res.payload).includes(marker));
