@@ -835,7 +835,10 @@ function parseMillis(value: unknown): number | null {
 async function getFirestoreDoc(env: Env, collectionPath: string): Promise<FirestoreDocument | null> {
   guardFirestoreReads();
   const accessToken = await getGoogleAccessToken(env);
-  if (!accessToken) return null;
+  if (!accessToken) {
+    console.error("[admin-api] firestore get credentials unavailable");
+    throw new FirestoreReadUnavailableError();
+  }
 
   const response = await fetch(firestoreDocumentUrl(env, collectionPath), {
     method: "GET",
@@ -846,7 +849,7 @@ async function getFirestoreDoc(env: Env, collectionPath: string): Promise<Firest
   if (!response.ok) {
     // Provider error bodies can include document identifiers and credentials.
     console.error("[admin-api] firestore get failed", response.status);
-    return null;
+    throw new FirestoreReadUnavailableError();
   }
   return (await response.json()) as FirestoreDocument;
 }
@@ -1547,6 +1550,9 @@ async function handleSendTestNotification(request: Request, env: Env): Promise<R
       locale: locale ?? null,
     });
   } catch (error) {
+    if (error instanceof FirestoreReadUnavailableError || error instanceof FirestoreReadQuotaExceededError) {
+      throw error;
+    }
     // Keep provider details internal (scheduled dispatch also classifies
     // FCM errors). Never serialize them to logs or the admin response.
     console.error("[admin-api] sendTestNotification failed");
