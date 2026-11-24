@@ -84,9 +84,10 @@ for (const scenario of ["access", "oauth", "firestore", "missing", "invalid-toke
         assert.deepEqual(calls, ["access", "oauth", "firestore", "fcm"]);
         return;
       }
-      assert.equal(response.status, scenario === "access" ? 401 : 500);
+      assert.equal(response.status, scenario === "access" ? 401 : ["oauth", "firestore"].includes(scenario) ? 502 : 500);
       const expected = scenario === "access" ? "Invalid Cloudflare Access token"
-        : ["oauth", "firestore", "missing"].includes(scenario) ? "Device unavailable. Check the installation ID and try again."
+        : ["oauth", "firestore"].includes(scenario) ? "Firestore data unavailable. Try again later."
+        : scenario === "missing" ? "Device unavailable. Check the installation ID and try again."
         : scenario === "invalid-token" ? "Device has no valid notification token. Open the app to refresh registration."
         : "Failed to send test push. Check device registration and try again.";
       assert.deepEqual(body, { error: expected });
