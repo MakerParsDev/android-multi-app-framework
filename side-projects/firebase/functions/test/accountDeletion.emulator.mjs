@@ -32,6 +32,10 @@ const retryUid = "synthetic-retry-owner-878";
 const retryEmail = "synthetic-retry-878@example.invalid";
 const gateUid = "synthetic-quiescence-owner-878";
 const gateEmail = "synthetic-quiescence-878@example.invalid";
+// Explicit demo-only stand-in for operator-reviewed allowlist configuration.
+// Never read a live ADMIN_ALLOWED_EMAILS value or invoke admin access resolution
+// (which can create a grant) from an erasure rehearsal.
+const syntheticAdminAllowlist = new Set(["synthetic-privileged-allowlisted-878@example.invalid"]);
 
 
 async function seedSyntheticAccounts() {
@@ -87,6 +91,12 @@ async function rehearseDeletion({
   }
   const user = await auth.getUserByEmail(verifiedEmail);
   if (user.uid !== verifiedUid) throw new Error("resolved UID did not match verified scope");
+  // Any grant record, including a disabled one, needs separate review. An
+  // allowlisted identity without a grant could otherwise regain admin access.
+  const adminGrant = await db.collection("admins").doc(user.uid).get();
+  if (adminGrant.exists || syntheticAdminAllowlist.has(user.email?.trim().toLowerCase())) {
+    throw new Error("privileged account requires separate authorization");
+  }
   if (!user.disabled) throw new Error("account must be disabled before erasure");
   // The emulator cannot establish production ID-token expiry or drained writes.
   // This explicit test input represents the operator's confirmed quiescence gate.
@@ -189,6 +199,43 @@ test("disabled account still requires explicit quiescence confirmation before er
   const result = await rehearseDeletion({ ...request, quiescenceConfirmed: true });
   assert.deepEqual(result.order, ["message", "purchase", "auth-last"]);
   await assert.rejects(auth.getUser(gateUid), (error) => error.code === "auth/user-not-found");
+});
+
+test("privileged synthetic identities stop before linked records or grants are erased", async (t) => {
+  const fixtures = [
+    { suffix: "admin", grant: { enabled: true, role: "admin" } },
+    { suffix: "disabled-admin", grant: { enabled: false, role: "admin" } },
+    { suffix: "allowlisted", grant: null },
+  ];
+  for (const { suffix, grant } of fixtures) {
+    await t.test(suffix, async () => {
+      const uid = `synthetic-privileged-${suffix}-878`;
+      const email = `${uid}@example.invalid`;
+      await auth.createUser({ uid, email });
+      if (grant) await db.collection("admins").doc(uid).set(grant);
+      await db.collection("user_messages").doc(uid).set({ userId: uid, message: "privileged fixture" });
+      await db.collection("purchase_verifications").doc(uid).set({ uid, status: "test" });
+      const request = {
+        verifiedEmail: email,
+        verifiedUid: uid,
+        ownerVerified: true,
+        crossAppScopeConfirmed: true,
+        purchaseDisposition: "erase",
+        quiescenceConfirmed: true,
+      };
+      await assert.rejects(rehearseDeletion(request), /privileged account requires separate authorization/);
+      assert.equal((await auth.getUser(uid)).disabled, false);
+      // Also stop if a synthetic account was already quiesced before review.
+      await disableSyntheticAccount(uid);
+      await assert.rejects(rehearseDeletion(request), /privileged account requires separate authorization/);
+      assert.equal((await auth.getUser(uid)).disabled, true);
+      assert.equal((await db.collection("user_messages").where("userId", "==", uid).get()).size, 1);
+      assert.equal((await db.collection("purchase_verifications").where("uid", "==", uid).get()).size, 1);
+      const admin = await db.collection("admins").doc(uid).get();
+      assert.equal(admin.exists, grant !== null);
+      if (grant) assert.deepEqual(admin.data(), grant);
+    });
+  }
 });
 
 test("verified synthetic requester erases scoped data BEFORE Auth, preserves unrelated records", async () => {
