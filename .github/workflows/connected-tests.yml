@@ -2,9 +2,19 @@ name: Connected Tests
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "Run one isolated app or reader regression suite"
+        type: choice
+        required: true
+        default: app
+        options:
+          - app
+          - yasin
+          - vakia
 
 concurrency:
-  group: connected-tests
+  group: connected-tests-${{ inputs.suite }}
   cancel-in-progress: true
 
 permissions:
@@ -21,6 +31,40 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Select device suite
+        id: suite
+        env:
+          DEVICE_SUITE: ${{ inputs.suite }}
+        run: |
+          set -euo pipefail
+          case "$DEVICE_SUITE" in
+            app)
+              flavor=amenerrasulu
+              task=ciPixel2Api30AmenerrasuluDebugAndroidTest
+              test_filter=notClass=com.parsfilo.contentapp.quran.QuranLastReadInstalledAppE2ETest
+              ;;
+            yasin)
+              flavor=yasinsuresi
+              task=ciPixel2Api30YasinsuresiDebugAndroidTest
+              test_filter=class=com.parsfilo.contentapp.ui.YasinReaderActionsDeviceTest
+              ;;
+            vakia)
+              flavor=vakiasuresi
+              task=ciPixel2Api30VakiasuresiDebugAndroidTest
+              test_filter=class=com.parsfilo.contentapp.ui.ContentReaderRotationRegressionTest
+              ;;
+            *)
+              echo '::error::Unsupported device suite'
+              exit 1
+              ;;
+          esac
+          {
+            printf 'suite=%s\n' "$DEVICE_SUITE"
+            printf 'flavor=%s\n' "$flavor"
+            printf 'task=%s\n' "$task"
+            printf 'test_filter=-Pandroid.testInstrumentationRunnerArguments.%s\n' "$test_filter"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -53,30 +97,40 @@ jobs:
           test -w /dev/kvm
 
       - name: Generate CI-only Firebase placeholder
+        env:
+          FLAVOR: ${{ steps.suite.outputs.flavor }}
         run: |
           set -euo pipefail
-          python3 scripts/ci/generate_ci_google_services.py --flavors amenerrasulu
+          python3 scripts/ci/generate_ci_google_services.py --flavors "$FLAVOR"
 
       - name: Run managed-device smoke tests
+        env:
+          GRADLE_TASK: ${{ steps.suite.outputs.task }}
+          TEST_FILTER: ${{ steps.suite.outputs.test_filter }}
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew ciPixel2Api30AmenerrasuluDebugAndroidTest \
+          ./gradlew "$GRADLE_TASK" \
             -PciSmoke=true \
-            -Pandroid.testInstrumentationRunnerArguments.notClass=com.parsfilo.contentapp.quran.QuranLastReadInstalledAppE2ETest \
+            "$TEST_FILTER" \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
             --no-daemon --no-configuration-cache --stacktrace --max-workers=2
 
       - name: Require app JUnit PASS
+        env:
+          DEVICE_SUITE: ${{ steps.suite.outputs.suite }}
+          FLAVOR: ${{ steps.suite.outputs.flavor }}
         run: |
           set -euo pipefail
-          python3 scripts/ci/assert_device_junit.py app app/build/outputs/androidTest-results/managedDevice/
+          python3 scripts/ci/assert_device_junit.py "$DEVICE_SUITE" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/$FLAVOR/"
 
       - name: Clean CI-only Firebase placeholder
-        if: always()
+        if: ${{ always() && steps.suite.outcome == 'success' }}
+        env:
+          FLAVOR: ${{ steps.suite.outputs.flavor }}
         run: |
           set -euo pipefail
-          python3 scripts/ci/generate_ci_google_services.py --clean --flavors amenerrasulu
+          python3 scripts/ci/generate_ci_google_services.py --clean --flavors "$FLAVOR"
 
       - name: Upload test results
         if: always()
