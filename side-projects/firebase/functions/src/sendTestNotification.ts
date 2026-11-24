@@ -106,14 +106,8 @@ export const sendTestNotification = onRequest(
             const messageId = await getMessaging().send(message);
 
             logger.info("Admin test push sent", {
-                uid: authResult.uid,
-                email: authResult.email,
                 useNotificationPayload: Boolean(payload.useNotificationPayload),
-                dataKeys: Object.keys(payload.data ?? {}),
                 targetType: resolvedTarget.targetType,
-                installationId: resolvedTarget.installationId,
-                tokenHint: tokenHint(resolvedTarget.token),
-                messageId,
             });
 
             res.status(200).json({
@@ -128,12 +122,8 @@ export const sendTestNotification = onRequest(
         } catch (error) {
             const statusCode = error instanceof HttpError ? error.statusCode : 500;
             const clientMessage = error instanceof HttpError ? error.message : "Failed to send test push";
-            logger.error("Admin test push failed", {
-                uid: authResult.uid,
-                email: authResult.email,
-                statusCode,
-                error,
-            });
+            // Keep only the bounded status; SDK errors can contain tokens.
+            logger.error("Admin test push failed", { statusCode });
             res.status(statusCode).json({ error: clientMessage });
         }
     },
@@ -248,13 +238,13 @@ async function resolveTargetDevice(payload: TestPushPayload): Promise<ResolvedTa
 
     const snapshot = await getFirestore().collection("devices").doc(installationId).get();
     if (!snapshot.exists) {
-        throw new HttpError(404, `Device not found for installationId: ${installationId}`);
+        throw new HttpError(404, "Device not found. Check the installation ID and try again.");
     }
 
     const device = snapshot.data() as DeviceDoc;
     const token = typeof device.fcmToken === "string" ? device.fcmToken.trim() : "";
     if (!token || !FCM_TOKEN_REGEX.test(token)) {
-        throw new HttpError(400, `Device record has no valid fcmToken (installationId: ${installationId})`);
+        throw new HttpError(400, "Device has no valid notification token. Open the app to refresh registration.");
     }
 
     return {
@@ -264,8 +254,4 @@ async function resolveTargetDevice(payload: TestPushPayload): Promise<ResolvedTa
         packageName: typeof device.packageName === "string" ? device.packageName : undefined,
         locale: typeof device.locale === "string" ? device.locale : undefined,
     };
-}
-
-function tokenHint(token: string): string {
-    return token.length <= 8 ? "***" : `***${token.slice(-8)}`;
 }

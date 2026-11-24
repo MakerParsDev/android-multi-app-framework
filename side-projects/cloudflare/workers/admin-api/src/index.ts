@@ -838,8 +838,8 @@ async function getFirestoreDoc(env: Env, collectionPath: string): Promise<Firest
   noteFirestoreReadFailure(response.status);
   if (response.status === 404) return null;
   if (!response.ok) {
-    const text = await response.text();
-    console.error("[admin-api] firestore get failed", response.status, text);
+    // Provider error bodies can include document identifiers and credentials.
+    console.error("[admin-api] firestore get failed", response.status);
     return null;
   }
   return (await response.json()) as FirestoreDocument;
@@ -1410,6 +1410,9 @@ function parseTestPushInput(raw: Record<string, unknown>): { ok: true; value: Te
   return { ok: true, value };
 }
 
+// Only fixed, actionable target errors may cross the test-push response boundary.
+class TestPushTargetError extends Error {}
+
 async function resolveTokenFromInstallationId(env: Env, installationId: string): Promise<{
   token: string;
   packageName?: string;
@@ -1417,11 +1420,11 @@ async function resolveTokenFromInstallationId(env: Env, installationId: string):
 }> {
   const doc = await getFirestoreDoc(env, `devices/${encodeURIComponent(installationId)}`);
   if (!doc?.fields) {
-    throw new Error(`Device not found for installationId: ${installationId}`);
+    throw new TestPushTargetError("Device unavailable. Check the installation ID and try again.");
   }
   const token = parseStringField(doc.fields, "fcmToken")?.trim() ?? "";
   if (!TOKEN_REGEX.test(token)) {
-    throw new Error(`Device record has no valid fcmToken (installationId: ${installationId})`);
+    throw new TestPushTargetError("Device has no valid notification token. Open the app to refresh registration.");
   }
   return {
     token,
@@ -1487,8 +1490,8 @@ async function handleSendTestNotification(request: Request, env: Env): Promise<R
   let admin: { email: string } | null;
   try {
     admin = await verifyAccessRequest(request, env);
-  } catch (error) {
-    console.warn("[admin-api] sendTestNotification auth failed", error);
+  } catch {
+    console.warn("[admin-api] sendTestNotification auth failed");
     return jsonResponse({ error: "Invalid Cloudflare Access token" }, 401);
   }
   if (!admin) return jsonResponse({ error: "Missing Cloudflare Access token" }, 401);
@@ -1534,8 +1537,14 @@ async function handleSendTestNotification(request: Request, env: Env): Promise<R
       locale: locale ?? null,
     });
   } catch (error) {
-    console.error("[admin-api] sendTestNotification failed", error);
-    return jsonResponse({ error: error instanceof Error ? error.message : "Failed to send test push" }, 500);
+    // Keep provider details internal (scheduled dispatch also classifies
+    // FCM errors). Never serialize them to logs or the admin response.
+    console.error("[admin-api] sendTestNotification failed");
+    return jsonResponse({
+      error: error instanceof TestPushTargetError
+        ? error.message
+        : "Failed to send test push. Check device registration and try again.",
+    }, 500);
   }
 }
 
