@@ -20,6 +20,13 @@ REQUIRED = {
     "otherapps": [
         (OTHER_APPS_CLASS, "appIconDoesNotRepeatVisibleTitleWhileInstallRemainsNamedAndActionable"),
     ],
+    "yasin": [
+        ("com.parsfilo.contentapp.ui.YasinReaderActionsDeviceTest", "jumpToVerseTwelveAndSavePlaceFromReaderTools"),
+    ],
+    "vakia": [
+        ("com.parsfilo.contentapp.ui.ContentReaderRotationRegressionTest", "lastVerseRemainsReachableAcrossRepeatedOrientationChanges"),
+        ("com.parsfilo.contentapp.ui.ContentReaderRotationRegressionTest", "localizedArabicKeyboardDigitsCanJumpToLastVerse"),
+    ],
     "app": [
         ("com.parsfilo.contentapp.AppLaunchSmokeTest", "appLaunch_showsRootComposable"),
         ("com.parsfilo.contentapp.SimpleInteractionSmokeTest", "recreate_keepsRootComposableAvailable"),

@@ -78,6 +78,26 @@ class DeviceJunitTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.verify_required_tests(self.root, REQUIRED)
 
+    def test_reader_suites_require_the_exact_user_journeys(self) -> None:
+        expected = {
+            "yasin": [
+                ("com.parsfilo.contentapp.ui.YasinReaderActionsDeviceTest", "jumpToVerseTwelveAndSavePlaceFromReaderTools"),
+            ],
+            "vakia": [
+                ("com.parsfilo.contentapp.ui.ContentReaderRotationRegressionTest", "lastVerseRemainsReachableAcrossRepeatedOrientationChanges"),
+                ("com.parsfilo.contentapp.ui.ContentReaderRotationRegressionTest", "localizedArabicKeyboardDigitsCanJumpToLastVerse"),
+            ],
+        }
+        for suite, required in expected.items():
+            with self.subTest(suite=suite):
+                self.assertEqual(gate.REQUIRED[suite], required)
+                cases = "".join(case(method, klass=klass) for klass, method in required)
+                report(self.root, cases=cases)
+                self.assertEqual(gate.main([suite, str(self.root)]), 0)
+                klass, method = required[0]
+                report(self.root, cases=cases.replace(case(method, klass=klass), case(method, "<skipped/>", klass)))
+                self.assertNotEqual(gate.main([suite, str(self.root)]), 0)
+
     def test_cli_rejects_missing_evidence(self) -> None:
         self.assertNotEqual(gate.main(["auth", str(self.root)]), 0)
 
