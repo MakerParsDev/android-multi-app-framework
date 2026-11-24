@@ -336,37 +336,42 @@ async function handleRecaptchaVerify(request: Request, env: Env): Promise<Respon
     remoteip: request.headers.get("cf-connecting-ip") || "",
   });
 
-  const verifyResponse = await fetch(RECAPTCHA_VERIFY_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: payload,
-  });
+  try {
+    const verifyResponse = await fetch(RECAPTCHA_VERIFY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: payload,
+    });
 
-  if (!verifyResponse.ok) {
-    return json({ success: false, error: "reCAPTCHA provider error" }, 502);
+    if (!verifyResponse.ok) {
+      return json({ success: false, error: "reCAPTCHA provider error" }, 502);
+    }
+
+    const verifyJson = await verifyResponse.json() as {
+      success: boolean;
+      score?: number;
+      action?: string;
+      hostname?: string;
+      "error-codes"?: string[];
+    };
+
+    const expectedHost = extractHost(origin) || extractHost(referer);
+    const hostnameMatches = verifyJson.hostname?.toLowerCase() === expectedHost;
+    const actionMatches = !verifyJson.action || (expectedAction !== "" && verifyJson.action === expectedAction);
+    const scoreMatches = verifyJson.score == null || verifyJson.score >= 0.5;
+    const success = Boolean(verifyJson.success && hostnameMatches && actionMatches && scoreMatches);
+
+    return json({
+      success,
+      score: verifyJson.score ?? 0,
+      action: verifyJson.action ?? null,
+      hostname: verifyJson.hostname ?? null,
+      errorCodes: verifyJson["error-codes"] ?? [],
+    });
+  } catch {
+    console.error("[content-api] recaptcha verification failed");
+    return json({ error: "Failed to verify recaptcha token" }, 500);
   }
-
-  const verifyJson = await verifyResponse.json() as {
-    success: boolean;
-    score?: number;
-    action?: string;
-    hostname?: string;
-    "error-codes"?: string[];
-  };
-
-  const expectedHost = extractHost(origin) || extractHost(referer);
-  const hostnameMatches = verifyJson.hostname?.toLowerCase() === expectedHost;
-  const actionMatches = !verifyJson.action || (expectedAction !== "" && verifyJson.action === expectedAction);
-  const scoreMatches = verifyJson.score == null || verifyJson.score >= 0.5;
-  const success = Boolean(verifyJson.success && hostnameMatches && actionMatches && scoreMatches);
-
-  return json({
-    success,
-    score: verifyJson.score ?? 0,
-    action: verifyJson.action ?? null,
-    hostname: verifyJson.hostname ?? null,
-    errorCodes: verifyJson["error-codes"] ?? [],
-  });
 }
 
 export default {
