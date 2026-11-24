@@ -405,10 +405,10 @@ class FirestoreReadQuotaExceededError extends Error {
     this.name = "FirestoreReadQuotaExceededError";
   }
 }
-class FirestoreListUnavailableError extends Error {
+class FirestoreReadUnavailableError extends Error {
   constructor() {
     super("Firestore data unavailable. Try again later.");
-    this.name = "FirestoreListUnavailableError";
+    this.name = "FirestoreReadUnavailableError";
   }
 }
 function guardFirestoreReads(): void {
@@ -915,7 +915,10 @@ function parseCoverageDays(raw: unknown): number {
 async function runFirestoreQuery(env: Env, structuredQuery: unknown): Promise<FirestoreDocument[]> {
   guardFirestoreReads();
   const accessToken = await getGoogleAccessToken(env);
-  if (!accessToken) return [];
+  if (!accessToken) {
+    console.error("[admin-api] runQuery credentials unavailable");
+    throw new FirestoreReadUnavailableError();
+  }
 
   const projectId = env.FIREBASE_PROJECT_ID.trim();
   const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`;
@@ -930,7 +933,7 @@ async function runFirestoreQuery(env: Env, structuredQuery: unknown): Promise<Fi
   noteFirestoreReadFailure(response.status);
   if (!response.ok) {
     console.error("[admin-api] runQuery failed", response.status);
-    return [];
+    throw new FirestoreReadUnavailableError();
   }
 
   const payload = (await response.json()) as Array<{ document?: FirestoreDocument }>;
@@ -948,7 +951,7 @@ async function listCollectionDocuments(
   const accessToken = await getGoogleAccessToken(env);
   if (!accessToken) {
     console.error("[admin-api] list docs credentials unavailable");
-    throw new FirestoreListUnavailableError();
+    throw new FirestoreReadUnavailableError();
   }
 
   const docs: FirestoreDocument[] = [];
@@ -972,7 +975,7 @@ async function listCollectionDocuments(
     if (!response.ok) {
       console.error("[admin-api] list docs failed", response.status);
       // A partial page set must never be cached or reported as complete.
-      throw new FirestoreListUnavailableError();
+      throw new FirestoreReadUnavailableError();
     }
 
     const payload = (await response.json()) as {
@@ -4084,6 +4087,8 @@ async function sendToTokens(
 
 async function cleanupInvalidTokens(env: Env, invalidTokens: string[]): Promise<void> {
   for (const token of invalidTokens) {
+    // Delivery already happened. Keep previously best-effort cleanup failures
+    // from replaying a successful send; lookup before sending stays strict.
     const docs = await runFirestoreQuery(env, {
       from: [{ collectionId: "devices" }],
       where: {
@@ -4093,6 +4098,9 @@ async function cleanupInvalidTokens(env: Env, invalidTokens: string[]): Promise<
           value: { stringValue: token },
         },
       },
+    }).catch((error: unknown) => {
+      if (error instanceof FirestoreReadUnavailableError) return [];
+      throw error;
     });
     await Promise.all(
       docs.map((doc) => deleteFirestoreDoc(env, `devices/${encodeURIComponent(extractDocumentId(doc))}`)),
@@ -4465,7 +4473,7 @@ export default {
           503,
           { "retry-after": String(FIRESTORE_READ_COOLDOWN_MS / 1000) },
         );
-      } else if (error instanceof FirestoreListUnavailableError) {
+      } else if (error instanceof FirestoreReadUnavailableError) {
         response = jsonResponse({ error: "Firestore data unavailable. Try again later." }, 502);
       } else {
         console.error("[admin-api] unhandled request error");
