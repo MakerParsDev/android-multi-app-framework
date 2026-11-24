@@ -75,10 +75,10 @@ export const recaptchaVerify = onRequest(
 
             if (!success) {
                 logger.warn("recaptchaVerify validation failed", {
-                    expectedAction,
-                    resolvedAction: verifyJson.action,
-                    hostname: verifyJson.hostname,
-                    errorCodes: verifyJson["error-codes"] ?? [],
+                    providerAccepted: Boolean(verifyJson.success),
+                    hostnameMatches,
+                    actionMatches,
+                    scoreMatches,
                 });
             }
 
@@ -89,8 +89,8 @@ export const recaptchaVerify = onRequest(
                 hostname: verifyJson.hostname ?? null,
                 errorCodes: verifyJson["error-codes"] ?? [],
             });
-        } catch (error) {
-            logger.error("recaptchaVerify failed", { error });
+        } catch {
+            logger.error("recaptchaVerify failed");
             res.status(500).json({ error: "Failed to verify recaptcha token" });
         }
     },
