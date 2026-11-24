@@ -2,8 +2,6 @@ name: Connected Tests
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 4 * * 1' # Monday 04:00 UTC (optional)
 
 concurrency:
   group: connected-tests
@@ -12,42 +10,73 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  GRADLE_OPTS: '-Djava.awt.headless=true -Dorg.gradle.workers.max=2 -Dorg.gradle.daemon=false -Dksp.incremental=false'
-  JAVA_VERSION: '21'
-
 jobs:
   instrumentation-tests:
     name: Instrumentation Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 1
           persist-credentials: false
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: ${{ env.JAVA_VERSION }}
+          java-version: '21'
+          check-latest: false
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
 
-      - name: Setup Android SDK
-        run: bash scripts/ci/setup-android-sdk.sh
-
-      - name: Start emulator
+      - name: Set up pinned Android SDK
         run: |
-          # Use Android emulator action or setup
-          echo "Setting up Android emulator..."
-          # For managed device tests, Gradle handles the emulator
-          # For connected tests, ensure an emulator is running
+          set -euo pipefail
+          bash scripts/ci/setup-android-sdk.sh
+          bash scripts/ci/setup_managed_device_sdk.sh
 
-      - name: Run connected smoke tests
+      - name: Enable KVM acceleration
         run: |
-          adb start-server || true
-          ./gradlew :app:connectedAmenerrasuluDebugAndroidTest \
-            --stacktrace --no-daemon --max-workers=2 || true
+          set -euo pipefail
+          if [[ ! -e /dev/kvm ]]; then
+            echo '::error::GitHub runner does not expose /dev/kvm'
+            exit 1
+          fi
+          sudo chmod 0666 /dev/kvm
+          stat --format='%A %a %U:%G %n' /dev/kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
+
+      - name: Generate CI-only Firebase placeholder
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/generate_ci_google_services.py --flavors amenerrasulu
+
+      - name: Run managed-device smoke tests
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew ciPixel2Api30AmenerrasuluDebugAndroidTest \
+            -PciSmoke=true \
+            -Pandroid.testInstrumentationRunnerArguments.notClass=com.parsfilo.contentapp.quran.QuranLastReadInstalledAppE2ETest \
+            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
+            --no-daemon --no-configuration-cache --stacktrace --max-workers=2
+
+      - name: Require app JUnit PASS
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/assert_device_junit.py app app/build/outputs/androidTest-results/managedDevice/
+
+      - name: Clean CI-only Firebase placeholder
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/generate_ci_google_services.py --clean --flavors amenerrasulu
 
       - name: Upload test results
         if: always()
@@ -55,6 +84,7 @@ jobs:
         with:
           name: connected-test-results
           path: |
-            app/build/reports/androidTests/
-            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/managedDevice/
+            app/build/outputs/androidTest-results/managedDevice/
+          if-no-files-found: error
           retention-days: 14
