@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { hasRemoteConfigVersion } from "../helpers";
 import type { RemoteConfigEntry } from "../types";
 
 type RemoteConfigPanelProps = {
@@ -23,18 +24,23 @@ export default function RemoteConfigPanel({
   onSave,
 }: RemoteConfigPanelProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [drafts, setDrafts] = useState<Record<string, { value: string; description: string }>>({});
-
-  useEffect(() => {
-    const nextDrafts: Record<string, { value: string; description: string }> = {};
-    for (const entry of entries) {
-      nextDrafts[entry.key] = {
-        value: entry.value,
-        description: entry.description,
-      };
-    }
-    setDrafts(nextDrafts);
-  }, [entries]);
+  // Bind drafts to the loaded snapshot, not just a parameter key. A failed
+  // save retains entries (and drafts); an explicit reload replaces the snapshot.
+  type Drafts = Record<string, { value: string; description: string }>;
+  const [draftState, setDraftState] = useState<{ entries: RemoteConfigEntry[]; values: Drafts }>({
+    entries,
+    values: {},
+  });
+  const drafts = draftState.entries === entries ? draftState.values : {};
+  const updateDraft = (key: string, draft: Drafts[string]) => {
+    setDraftState((prev) => ({
+      entries,
+      values: { ...(prev.entries === entries ? prev.values : {}), [key]: draft },
+    }));
+  };
+  const busy = loading || savingKey !== null;
+  const versionAvailable = hasRemoteConfigVersion(etag);
+  const canEdit = versionAvailable && !busy;
 
   const filteredEntries = useMemo(() => {
     const needles = searchQuery
@@ -82,7 +88,7 @@ export default function RemoteConfigPanel({
             type="button"
             className="btn-secondary"
             onClick={onRefresh}
-            disabled={loading}
+            disabled={busy}
           >
             {loading ? "Refreshing…" : "Refresh"}
           </button>
@@ -96,8 +102,12 @@ export default function RemoteConfigPanel({
             </div>
 
             <p className="muted">
-              Reads and updates default parameter values via admin-only Cloud Function proxy.
+              Reads and updates default parameter values via the admin-only API.
+              Saving reloads the template. Refreshing reloads values and discards unsaved edits.
             </p>
+            {!versionAvailable && !loading && (
+              <p className="muted" role="status">Version unavailable. Refresh before saving.</p>
+            )}
 
             <label>
               <span className="label-text">Search parameter</span>
@@ -148,7 +158,7 @@ export default function RemoteConfigPanel({
                               <button
                                 type="button"
                                 className="btn-secondary"
-                                disabled={!isDirty || isSaving}
+                                disabled={!isDirty || !canEdit}
                                 onClick={() =>
                                   onSave({
                                     key: entry.key,
@@ -169,15 +179,8 @@ export default function RemoteConfigPanel({
                               <textarea
                                 rows={draft.value.length > 80 ? 4 : 2}
                                 value={draft.value}
-                                onChange={(event) =>
-                                  setDrafts((prev) => ({
-                                    ...prev,
-                                    [entry.key]: {
-                                      ...draft,
-                                      value: event.target.value,
-                                    },
-                                  }))
-                                }
+                                readOnly={!canEdit}
+                                onChange={(event) => updateDraft(entry.key, { ...draft, value: event.target.value })}
                               />
                             </label>
 
@@ -185,15 +188,8 @@ export default function RemoteConfigPanel({
                               <span className="label-text">Description</span>
                               <input
                                 value={draft.description}
-                                onChange={(event) =>
-                                  setDrafts((prev) => ({
-                                    ...prev,
-                                    [entry.key]: {
-                                      ...draft,
-                                      description: event.target.value,
-                                    },
-                                  }))
-                                }
+                                readOnly={!canEdit}
+                                onChange={(event) => updateDraft(entry.key, { ...draft, description: event.target.value })}
                                 placeholder="Optional description"
                               />
                             </label>
