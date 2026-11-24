@@ -182,7 +182,12 @@ async function processEvent(
 
     // 6. Geçersiz token'ları temizle
     if (allInvalidTokens.length > 0) {
-        await cleanupInvalidTokens(db, allInvalidTokens);
+        try {
+            await cleanupInvalidTokens(db, allInvalidTokens);
+        } catch {
+            // Delivery was already attempted; cleanup is best effort.
+            logger.warn("Invalid token cleanup failed");
+        }
     }
 
     // 7. Gönderilen timezone'ları kaydet

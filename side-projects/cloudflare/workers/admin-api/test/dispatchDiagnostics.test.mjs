@@ -30,12 +30,13 @@ function event(recurring=false){
     if(recurring){result.document.fields.recurrence=encode("daily");result.document.fields.lastResetAt={timestampValue:"2026-11-23T09:00:00Z"};}
     return result;
 }
-for(const scenario of ["success","no-devices","recurrence","event-error","list-transport","list-http","list-credentials","device-query-http","device-query-recovery","cleanup-http","delete-http"]){
+for(const scenario of ["success","no-devices","recurrence","event-error","list-transport","list-http","list-credentials","device-query-http","device-query-recovery","cleanup-http","delete-http","cleanup-transport","cleanup-quota","delete-transport"]){
     test("scheduled dispatch diagnostics are bounded: "+scenario,async()=>{
         const {default:worker}=await import("../.test-dist/index.js?dispatch="+scenario);
         mock.timers.enable({apis:["Date"],now});
         const logs=[],writes=[],sends=[],deletes=[],queries=[];
         let recovered=false;
+        const cleanupFailure=["cleanup-transport","cleanup-quota","delete-transport"].includes(scenario);
         for(const level of ["info","warn","error","log"])mock.method(console,level,(...args)=>logs.push(args));
         mock.method(globalThis,"fetch",async(url,init={})=>{
             const address=String(url);
@@ -45,12 +46,15 @@ for(const scenario of ["success","no-devices","recurrence","event-error","list-t
                 if(query.from[0].collectionId==="scheduled_events"){
                     if(scenario==="list-transport")throw new Error(detail+" "+access);
                     if(scenario==="list-http")return json({error:detail+" "+access},403);
+                    if(cleanupFailure&&writes.some(w=>w.status?.stringValue==="sent"))return json([]);
                     return json([event(scenario==="recurrence")]);
                 }
                 assert.equal(query.from[0].collectionId,"devices");
                 if(query.where.fieldFilter){
                     assert.equal(query.where.fieldFilter.value.stringValue,token);
                     if(scenario==="cleanup-http")return json({error:detail+" "+token},403);
+                    if(scenario==="cleanup-transport")throw new Error(detail+" "+token);
+                    if(scenario==="cleanup-quota")return json({error:detail+" "+token},429);
                     return json([doc("devices",deviceId,{fcmToken:token})]);
                 }
                 if(scenario==="event-error")throw new Error(detail+" "+token);
@@ -69,6 +73,7 @@ for(const scenario of ["success","no-devices","recurrence","event-error","list-t
             }
             if(address===base+"/devices/"+deviceId&&init.method==="DELETE"){
                 deletes.push(deviceId);
+                if(scenario==="delete-transport")throw new Error(detail+" "+deviceId);
                 return scenario==="delete-http"?json({error:detail+" "+token},403):json({});
             }
             throw new Error("Unexpected synthetic provider route");
@@ -80,12 +85,12 @@ for(const scenario of ["success","no-devices","recurrence","event-error","list-t
                 recovered=true;
                 await worker.scheduled({cron:"0 * * * *"},env);
             }
-            const delivery=["success","recurrence","cleanup-http","delete-http","device-query-recovery"].includes(scenario);
+            const delivery=["success","recurrence","cleanup-http","delete-http","device-query-recovery","cleanup-transport","cleanup-quota","delete-transport"].includes(scenario);
             assert.deepEqual(sends.map(m=>m.token),delivery?[goodToken,token]:[]);
             for(const m of sends){
                 assert.deepEqual(m.notification,{title,body});assert.equal(m.data.eventId,id);assert.equal(m.data.type,"daily");
             }
-            assert.deepEqual(deletes,delivery&&scenario!=="cleanup-http"?[deviceId]:[]);
+            assert.deepEqual(deletes,delivery&&!["cleanup-http","cleanup-transport","cleanup-quota"].includes(scenario)?[deviceId]:[]);
             if(scenario==="recurrence"){
                 assert.equal(writes.length,2);
                 assert.deepEqual(writes[0].sentTimezones,encode([]));
@@ -94,7 +99,20 @@ for(const scenario of ["success","no-devices","recurrence","event-error","list-t
             }else if(delivery||scenario==="no-devices"){
                 assert.deepEqual(writes,[fields({sentTimezones:[tz],status:"sent"})]);
             }else assert.deepEqual(writes,[]);
+            if(cleanupFailure){
+                const queryCount=queries.length;
+                await worker.scheduled({cron:"0 * * * *"},env);
+                if(scenario==="cleanup-quota"){
+                    assert.equal(queries.length,queryCount,"read quota cooldown must remain active");
+                    mock.timers.setTime(now.getTime()+6*60_000);
+                    await worker.scheduled({cron:"0 * * * *"},env);
+                }
+                assert.equal(queries.length,queryCount+1,"only the next scheduled-event lookup");
+                assert.equal(sends.length,2,"confirmed delivery state prevents replay");
+                assert.equal(writes.length,1);
+            }
             const output=inspect(logs,{depth:8});
+            if(cleanupFailure)assert.ok(output.includes("invalid token cleanup failed"),"cleanup failure must remain observable");
             for(const marker of [id,name,topic,detail,access,token,goodToken,deviceId,pkg,title,body,tz]){
                 assert.ok(!output.includes(marker),"private marker in dispatch logs");
             }
