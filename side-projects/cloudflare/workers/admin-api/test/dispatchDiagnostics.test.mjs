@@ -30,15 +30,16 @@ function event(recurring=false){
     if(recurring){result.document.fields.recurrence=encode("daily");result.document.fields.lastResetAt={timestampValue:"2026-11-23T09:00:00Z"};}
     return result;
 }
-for(const scenario of ["success","no-devices","recurrence","event-error","list-transport","list-http","device-query-http","cleanup-http","delete-http"]){
+for(const scenario of ["success","no-devices","recurrence","event-error","list-transport","list-http","list-credentials","device-query-http","device-query-recovery","cleanup-http","delete-http"]){
     test("scheduled dispatch diagnostics are bounded: "+scenario,async()=>{
         const {default:worker}=await import("../.test-dist/index.js?dispatch="+scenario);
         mock.timers.enable({apis:["Date"],now});
         const logs=[],writes=[],sends=[],deletes=[],queries=[];
+        let recovered=false;
         for(const level of ["info","warn","error","log"])mock.method(console,level,(...args)=>logs.push(args));
         mock.method(globalThis,"fetch",async(url,init={})=>{
             const address=String(url);
-            if(address==="https://oauth2.googleapis.com/token")return json({access_token:access,expires_in:3600});
+            if(address==="https://oauth2.googleapis.com/token")return scenario==="list-credentials"?json({error:detail},403):json({access_token:access,expires_in:3600});
             if(address===base+":runQuery"){
                 const query=JSON.parse(init.body).structuredQuery;queries.push(query);
                 if(query.from[0].collectionId==="scheduled_events"){
@@ -53,7 +54,7 @@ for(const scenario of ["success","no-devices","recurrence","event-error","list-t
                     return json([doc("devices",deviceId,{fcmToken:token})]);
                 }
                 if(scenario==="event-error")throw new Error(detail+" "+token);
-                if(scenario==="device-query-http")return json({error:detail+" "+token},403);
+                if(scenario==="device-query-http"||(scenario==="device-query-recovery"&&!recovered))return json({error:detail+" "+token},403);
                 if(scenario==="no-devices")return json([]);
                 const rows=[{fcmToken:goodToken,locale:"tr-TR",packageName:pkg},{fcmToken:token,locale:"tr-TR",packageName:pkg},
                     {fcmToken:"excluded".padEnd(100,"z"),locale:"tr-TR",packageName:"com.other"}];
@@ -74,7 +75,12 @@ for(const scenario of ["success","no-devices","recurrence","event-error","list-t
         });
         try{
             await worker.scheduled({cron:"0 * * * *"},env);
-            const delivery=["success","recurrence","cleanup-http","delete-http"].includes(scenario);
+            if(scenario==="device-query-recovery"){
+                assert.deepEqual(sends,[]);assert.deepEqual(writes,[]);assert.deepEqual(deletes,[]);
+                recovered=true;
+                await worker.scheduled({cron:"0 * * * *"},env);
+            }
+            const delivery=["success","recurrence","cleanup-http","delete-http","device-query-recovery"].includes(scenario);
             assert.deepEqual(sends.map(m=>m.token),delivery?[goodToken,token]:[]);
             for(const m of sends){
                 assert.deepEqual(m.notification,{title,body});assert.equal(m.data.eventId,id);assert.equal(m.data.type,"daily");
@@ -85,15 +91,18 @@ for(const scenario of ["success","no-devices","recurrence","event-error","list-t
                 assert.deepEqual(writes[0].sentTimezones,encode([]));
                 assert.equal(writes[0].lastResetAt.timestampValue,now.toISOString());
                 assert.deepEqual(writes[1],fields({sentTimezones:[tz]}));
-            }else if(delivery||["no-devices","device-query-http"].includes(scenario)){
+            }else if(delivery||scenario==="no-devices"){
                 assert.deepEqual(writes,[fields({sentTimezones:[tz],status:"sent"})]);
             }else assert.deepEqual(writes,[]);
             const output=inspect(logs,{depth:8});
             for(const marker of [id,name,topic,detail,access,token,goodToken,deviceId,pkg,title,body,tz]){
                 assert.ok(!output.includes(marker),"private marker in dispatch logs");
             }
-            if(scenario==="list-transport")assert.ok(output.includes("scheduled notification dispatch failed"));
-            if(scenario==="event-error")assert.ok(output.includes("dispatchNotifications event failed"));
+            if(["list-transport","list-http","list-credentials"].includes(scenario)){
+                assert.ok(output.includes("scheduled notification dispatch failed"));
+                assert.ok(!output.includes("no scheduled events"));
+            }
+            if(["event-error","device-query-http","device-query-recovery"].includes(scenario))assert.ok(output.includes("dispatchNotifications event failed"));
             if(["list-http","device-query-http","cleanup-http"].includes(scenario))assert.ok(output.includes("runQuery failed")&&output.includes("403"));
             if(scenario==="delete-http")assert.ok(output.includes("firestore delete failed")&&output.includes("403"));
         }finally{mock.restoreAll();mock.timers.reset();}
