@@ -891,8 +891,7 @@ async function deleteFirestoreDoc(env: Env, collectionPath: string): Promise<boo
   });
   if (response.status === 404) return true;
   if (!response.ok) {
-    const text = await response.text();
-    console.warn("[admin-api] firestore delete failed", collectionPath, response.status, text);
+    console.warn("[admin-api] firestore delete failed", response.status);
     return false;
   }
   return true;
@@ -930,8 +929,7 @@ async function runFirestoreQuery(env: Env, structuredQuery: unknown): Promise<Fi
   });
   noteFirestoreReadFailure(response.status);
   if (!response.ok) {
-    const text = await response.text();
-    console.error("[admin-api] runQuery failed", response.status, text);
+    console.error("[admin-api] runQuery failed", response.status);
     return [];
   }
 
@@ -4182,8 +4180,8 @@ async function dispatchScheduledNotifications(env: Env): Promise<void> {
   for (const event of events) {
     try {
       await processScheduledEvent(env, event);
-    } catch (error) {
-      console.error("[admin-api] dispatchNotifications event failed", { eventId: event.id, error });
+    } catch {
+      console.error("[admin-api] dispatchNotifications event failed");
     }
   }
 }
@@ -4495,11 +4493,11 @@ export default {
       if (controller.cron === SCHEDULE_CRON_WEEKLY_AD_REPORT) {
         await generateAndStoreWeeklyReport(env, "scheduler");
       }
-    } catch (error) {
+    } catch {
       if (controller.cron === SCHEDULE_CRON_WEEKLY_AD_REPORT) {
         console.error("[admin-api] weekly ad report scheduled handler failed");
       } else {
-        console.error("[admin-api] scheduled handler failed", { cron: controller.cron, error });
+        console.error("[admin-api] scheduled notification dispatch failed");
       }
     }
   },

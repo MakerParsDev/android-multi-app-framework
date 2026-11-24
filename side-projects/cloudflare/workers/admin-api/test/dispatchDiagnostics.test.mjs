@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { test, mock } from "node:test";
+import { inspect } from "node:util";
+const key=generateKeyPairSync("rsa",{modulusLength:2048});
+const project="demo-dispatch-safety", tz="Europe/Istanbul";
+const id="synthetic-private-event-id", name="synthetic-private-event-name", topic="synthetic-private-topic";
+const detail="synthetic-private-provider-error", access="synthetic-private-oauth-token";
+const token="synthetic-private-fcm-token".padEnd(100,"x"), goodToken="synthetic-private-valid-token".padEnd(100,"y");
+const pkg="com.synthetic.private", deviceId="synthetic-private-device-id";
+const title="synthetic-private-title", body="synthetic-private-body";
+const now=new Date("2026-11-24T09:00:00Z");
+const base="https://firestore.googleapis.com/v1/projects/"+project+"/databases/(default)/documents";
+const env={FIREBASE_PROJECT_ID:project,FIREBASE_SERVICE_ACCOUNT_JSON:JSON.stringify({
+    client_email:"fixture@example.invalid",private_key:key.privateKey.export({type:"pkcs8",format:"pem"}),token_uri:"https://oauth2.googleapis.com/token"
+})};
+const json=(data,status=200)=>Response.json(data,{status});
+function encode(v){
+    if(Array.isArray(v))return {arrayValue:{values:v.map(encode)}};
+    if(typeof v==="boolean")return {booleanValue:v};
+    if(typeof v==="string")return {stringValue:v};
+    return {mapValue:{fields:fields(v)}};
+}
+function fields(v){return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]));}
+function doc(collection,docId,value){return {document:{name:base+"/"+collection+"/"+docId,fields:fields(value)}};}
+function event(recurring=false){
+    const value={type:"daily",name,topic,localDeliveryTime:"12:00",targetTimezones:[tz],packages:[pkg],
+        title:{tr:title},body:{tr:body},status:"scheduled",sentTimezones:recurring?[tz]:[]};
+    const result=doc("scheduled_events",id,value);
+    if(recurring){result.document.fields.recurrence=encode("daily");result.document.fields.lastResetAt={timestampValue:"2026-11-23T09:00:00Z"};}
+    return result;
+}
+for(const scenario of ["success","no-devices","recurrence","event-error","list-transport","list-http","device-query-http","cleanup-http","delete-http"]){
+    test("scheduled dispatch diagnostics are bounded: "+scenario,async()=>{
+        const {default:worker}=await import("../.test-dist/index.js?dispatch="+scenario);
+        mock.timers.enable({apis:["Date"],now});
+        const logs=[],writes=[],sends=[],deletes=[],queries=[];
+        for(const level of ["info","warn","error","log"])mock.method(console,level,(...args)=>logs.push(args));
+        mock.method(globalThis,"fetch",async(url,init={})=>{
+            const address=String(url);
+            if(address==="https://oauth2.googleapis.com/token")return json({access_token:access,expires_in:3600});
+            if(address===base+":runQuery"){
+                const query=JSON.parse(init.body).structuredQuery;queries.push(query);
+                if(query.from[0].collectionId==="scheduled_events"){
+                    if(scenario==="list-transport")throw new Error(detail+" "+access);
+                    if(scenario==="list-http")return json({error:detail+" "+access},403);
+                    return json([event(scenario==="recurrence")]);
+                }
+                assert.equal(query.from[0].collectionId,"devices");
+                if(query.where.fieldFilter){
+                    assert.equal(query.where.fieldFilter.value.stringValue,token);
+                    if(scenario==="cleanup-http")return json({error:detail+" "+token},403);
+                    return json([doc("devices",deviceId,{fcmToken:token})]);
+                }
+                if(scenario==="event-error")throw new Error(detail+" "+token);
+                if(scenario==="device-query-http")return json({error:detail+" "+token},403);
+                if(scenario==="no-devices")return json([]);
+                const rows=[{fcmToken:goodToken,locale:"tr-TR",packageName:pkg},{fcmToken:token,locale:"tr-TR",packageName:pkg},
+                    {fcmToken:"excluded".padEnd(100,"z"),locale:"tr-TR",packageName:"com.other"}];
+                return json(rows.map((row,i)=>doc("devices","fixture-"+i,row)));
+            }
+            if(address==="https://fcm.googleapis.com/v1/projects/"+project+"/messages:send"){
+                const message=JSON.parse(init.body).message;sends.push(message);
+                return message.token===token?json({error:{message:"UNREGISTERED "+detail}},404):json({name:"fixture-message"});
+            }
+            if(address.startsWith(base+"/scheduled_events/")&&init.method==="PATCH"){
+                writes.push(JSON.parse(init.body).fields);return json({});
+            }
+            if(address===base+"/devices/"+deviceId&&init.method==="DELETE"){
+                deletes.push(deviceId);
+                return scenario==="delete-http"?json({error:detail+" "+token},403):json({});
+            }
+            throw new Error("Unexpected synthetic provider route");
+        });
+        try{
+            await worker.scheduled({cron:"0 * * * *"},env);
+            const delivery=["success","recurrence","cleanup-http","delete-http"].includes(scenario);
+            assert.deepEqual(sends.map(m=>m.token),delivery?[goodToken,token]:[]);
+            for(const m of sends){
+                assert.deepEqual(m.notification,{title,body});assert.equal(m.data.eventId,id);assert.equal(m.data.type,"daily");
+            }
+            assert.deepEqual(deletes,delivery&&scenario!=="cleanup-http"?[deviceId]:[]);
+            if(scenario==="recurrence"){
+                assert.equal(writes.length,2);
+                assert.deepEqual(writes[0].sentTimezones,encode([]));
+                assert.equal(writes[0].lastResetAt.timestampValue,now.toISOString());
+                assert.deepEqual(writes[1],fields({sentTimezones:[tz]}));
+            }else if(delivery||["no-devices","device-query-http"].includes(scenario)){
+                assert.deepEqual(writes,[fields({sentTimezones:[tz],status:"sent"})]);
+            }else assert.deepEqual(writes,[]);
+            const output=inspect(logs,{depth:8});
+            for(const marker of [id,name,topic,detail,access,token,goodToken,deviceId,pkg,title,body,tz]){
+                assert.ok(!output.includes(marker),"private marker in dispatch logs");
+            }
+            if(scenario==="list-transport")assert.ok(output.includes("scheduled notification dispatch failed"));
+            if(scenario==="event-error")assert.ok(output.includes("dispatchNotifications event failed"));
+            if(["list-http","device-query-http","cleanup-http"].includes(scenario))assert.ok(output.includes("runQuery failed")&&output.includes("403"));
+            if(scenario==="delete-http")assert.ok(output.includes("firestore delete failed")&&output.includes("403"));
+        }finally{mock.restoreAll();mock.timers.reset();}
+    });
+}
