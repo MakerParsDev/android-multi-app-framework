@@ -4184,32 +4184,36 @@ async function handleAdminGetRemoteConfig(request: Request, env: Env): Promise<R
   let admin: { email: string } | null;
   try {
     admin = await verifyAccessRequest(request, env);
-  } catch (error) {
-    console.warn("[admin-api] adminGetRemoteConfig auth failed", error);
+  } catch {
+    console.warn("[admin-api] adminGetRemoteConfig auth failed");
     return jsonResponse({ error: "Invalid Cloudflare Access token" }, 401);
   }
   if (!admin) return jsonResponse({ error: "Missing Cloudflare Access token" }, 401);
 
-  const accessToken = await getGoogleAccessToken(env);
-  if (!accessToken) {
-    return jsonResponse({ error: "Missing FIREBASE_SERVICE_ACCOUNT_JSON" }, 500);
-  }
+  try {
+    const accessToken = await getGoogleAccessToken(env);
+    if (!accessToken) {
+      return jsonResponse({ error: "Missing FIREBASE_SERVICE_ACCOUNT_JSON" }, 500);
+    }
 
-  const { response, etag } = await fetchRemoteConfigTemplate(env, accessToken);
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    console.error("[admin-api] Remote Config fetch failed", response.status, body);
-    return jsonResponse({ error: `Remote Config API: HTTP ${response.status}` }, 502);
-  }
+    const { response, etag } = await fetchRemoteConfigTemplate(env, accessToken);
+    if (!response.ok) {
+      console.error("[admin-api] Remote Config fetch failed", response.status);
+      return jsonResponse({ error: `Remote Config API: HTTP ${response.status}` }, 502);
+    }
 
-  const template = (await response.json()) as RemoteConfigTemplate;
-  return jsonResponse({
-    parameters: template.parameters ?? {},
-    parameterGroups: template.parameterGroups ?? {},
-    conditions: template.conditions ?? [],
-    version: template.version ?? null,
-    etag: etag ?? null,
-  });
+    const template = (await response.json()) as RemoteConfigTemplate;
+    return jsonResponse({
+      parameters: template.parameters ?? {},
+      parameterGroups: template.parameterGroups ?? {},
+      conditions: template.conditions ?? [],
+      version: template.version ?? null,
+      etag: etag ?? null,
+    });
+  } catch {
+    console.error("[admin-api] handleAdminGetRemoteConfig failed");
+    return jsonResponse({ error: "Internal server error" }, 500);
+  }
 }
 
 async function handleAdminUpdateRemoteConfig(request: Request, env: Env): Promise<Response> {
@@ -4223,8 +4227,8 @@ async function handleAdminUpdateRemoteConfig(request: Request, env: Env): Promis
   let admin: { email: string } | null;
   try {
     admin = await verifyAccessRequest(request, env);
-  } catch (error) {
-    console.warn("[admin-api] adminUpdateRemoteConfig auth failed", error);
+  } catch {
+    console.warn("[admin-api] adminUpdateRemoteConfig auth failed");
     return jsonResponse({ error: "Invalid Cloudflare Access token" }, 401);
   }
   if (!admin) return jsonResponse({ error: "Missing Cloudflare Access token" }, 401);
@@ -4242,66 +4246,73 @@ async function handleAdminUpdateRemoteConfig(request: Request, env: Env): Promis
     return jsonResponse({ error: "Invalid Remote Config key format" }, 400);
   }
 
-  const accessToken = await getGoogleAccessToken(env);
-  if (!accessToken) {
-    return jsonResponse({ error: "Missing FIREBASE_SERVICE_ACCOUNT_JSON" }, 500);
-  }
+  try {
+    const accessToken = await getGoogleAccessToken(env);
+    if (!accessToken) {
+      return jsonResponse({ error: "Missing FIREBASE_SERVICE_ACCOUNT_JSON" }, 500);
+    }
 
-  const prefetched = await fetchRemoteConfigTemplate(env, accessToken);
-  if (!prefetched.response.ok) {
-    const bodyText = await prefetched.response.text().catch(() => "");
-    console.error("[admin-api] Remote Config prefetch failed", prefetched.response.status, bodyText);
-    return jsonResponse({ error: `Remote Config API: HTTP ${prefetched.response.status}` }, 502);
-  }
+    const prefetched = await fetchRemoteConfigTemplate(env, accessToken);
+    if (!prefetched.response.ok) {
+      console.error("[admin-api] Remote Config prefetch failed", prefetched.response.status);
+      return jsonResponse({ error: `Remote Config API: HTTP ${prefetched.response.status}` }, 502);
+    }
 
-  const etag = prefetched.etag ?? "*";
-  const currentTemplate = (await prefetched.response.json()) as RemoteConfigTemplate;
-  const parameters = { ...(currentTemplate.parameters ?? {}) };
-  const parameterGroups = cloneParameterGroups(currentTemplate.parameterGroups);
-  const resolved = resolveParameterLocation(currentTemplate, key, requestedGroupName);
+    const etag = prefetched.etag?.trim();
+    if (!etag || etag === "*") {
+      console.warn("[admin-api] Remote Config update blocked: missing concrete ETag");
+      return jsonResponse({ error: "Remote Config version unavailable. Refresh and try again." }, 502);
+    }
+    const currentTemplate = (await prefetched.response.json()) as RemoteConfigTemplate;
+    const parameters = { ...(currentTemplate.parameters ?? {}) };
+    const parameterGroups = cloneParameterGroups(currentTemplate.parameterGroups);
+    const resolved = resolveParameterLocation(currentTemplate, key, requestedGroupName);
 
-  const updatedParameter: RemoteConfigParameter = {
-    ...resolved.parameter,
-    ...(description !== undefined ? { description } : {}),
-    defaultValue: { value },
-  };
-
-  if (resolved.groupName) {
-    const existingGroup = parameterGroups[resolved.groupName] ?? {};
-    parameterGroups[resolved.groupName] = {
-      ...existingGroup,
-      parameters: {
-        ...(existingGroup.parameters ?? {}),
-        [key]: updatedParameter,
-      },
+    const updatedParameter: RemoteConfigParameter = {
+      ...resolved.parameter,
+      ...(description !== undefined ? { description } : {}),
+      defaultValue: { value },
     };
-    delete parameters[key];
-  } else {
-    parameters[key] = updatedParameter;
+
+    if (resolved.groupName) {
+      const existingGroup = parameterGroups[resolved.groupName] ?? {};
+      parameterGroups[resolved.groupName] = {
+        ...existingGroup,
+        parameters: {
+          ...(existingGroup.parameters ?? {}),
+          [key]: updatedParameter,
+        },
+      };
+      delete parameters[key];
+    } else {
+      parameters[key] = updatedParameter;
+    }
+
+    const projectId = env.FIREBASE_PROJECT_ID.trim();
+    const updateResponse = await fetch(`${REMOTE_CONFIG_API_BASE}/projects/${projectId}/remoteConfig`, {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json; charset=utf-8",
+        "if-match": etag,
+      },
+      body: JSON.stringify({
+        parameters,
+        parameterGroups,
+        conditions: currentTemplate.conditions ?? [],
+      }),
+    });
+
+    if (!updateResponse.ok) {
+      console.error("[admin-api] Remote Config update failed", updateResponse.status);
+      return jsonResponse({ error: `Remote Config API: HTTP ${updateResponse.status}` }, 502);
+    }
+
+    return jsonResponse({ success: true, key, groupName: resolved.groupName ?? null });
+  } catch {
+    console.error("[admin-api] handleAdminUpdateRemoteConfig failed");
+    return jsonResponse({ error: "Internal server error" }, 500);
   }
-
-  const projectId = env.FIREBASE_PROJECT_ID.trim();
-  const updateResponse = await fetch(`${REMOTE_CONFIG_API_BASE}/projects/${projectId}/remoteConfig`, {
-    method: "PUT",
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-      "content-type": "application/json; charset=utf-8",
-      "if-match": etag,
-    },
-    body: JSON.stringify({
-      parameters,
-      parameterGroups,
-      conditions: currentTemplate.conditions ?? [],
-    }),
-  });
-
-  if (!updateResponse.ok) {
-    const bodyText = await updateResponse.text().catch(() => "");
-    console.error("[admin-api] Remote Config update failed", updateResponse.status, bodyText);
-    return jsonResponse({ error: `Remote Config API: HTTP ${updateResponse.status}` }, 502);
-  }
-
-  return jsonResponse({ success: true, key, groupName: resolved.groupName ?? null });
 }
 
 export default {
