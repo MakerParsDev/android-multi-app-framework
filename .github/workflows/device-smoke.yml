@@ -100,6 +100,23 @@ jobs:
           python3 scripts/ci/assert_audio_nav_junit.py \
             app/build/outputs/androidTest-results/managedDevice/
 
+      - name: Run accessibility regression tests
+        if: ${{ !inputs.quran_e2e_only }}
+        run: |
+          set -euo pipefail
+          ./gradlew \
+            :feature:auth:ciPixel2Api30DebugAndroidTest \
+            :feature:otherapps:ciPixel2Api30DebugAndroidTest \
+            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
+            --no-daemon --no-configuration-cache --stacktrace --max-workers=2
+
+      - name: Require accessibility JUnit PASS
+        if: ${{ !inputs.quran_e2e_only }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/assert_device_junit.py auth feature/auth/build/outputs/androidTest-results/managedDevice/
+          python3 scripts/ci/assert_device_junit.py otherapps feature/otherapps/build/outputs/androidTest-results/managedDevice/
+
       - name: Remove CI-only Firebase placeholder
         if: always()
         run: |
@@ -114,6 +131,8 @@ jobs:
           path: |
             app/build/reports/androidTests/managedDevice/
             app/build/outputs/androidTest-results/managedDevice/
+            feature/auth/build/outputs/androidTest-results/managedDevice/
+            feature/otherapps/build/outputs/androidTest-results/managedDevice/
           if-no-files-found: warn
           retention-days: 14
 

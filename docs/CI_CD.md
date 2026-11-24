@@ -17,7 +17,8 @@ release automation surface. Azure Pipelines are not present in this repository.
 | `ci-main.yml` | Push to main | Full verification: quality gate + lint baseline budget + all-flavor lint + artifact uploads |
 | `security.yml` | PR, schedule, manual | Secret scan, Semgrep SAST, workflow audit, dependency review |
 | `dependency-audit.yml` | Weekly schedule | OSV-Scanner, Gradle dependency audit, dependency graph submission |
-| `connected-tests.yml` | Manual | Instrumentation tests on KVM emulators |
+| `connected-tests.yml` | Manual | Amenerrasulu managed-device instrumentation; required app smoke JUnit evidence |
+| `device-smoke.yml` | Daily schedule, manual | Quran managed-device smoke plus Auth and Other Apps accessibility regression JUnit evidence; isolated manual Quran/Android 12 lanes |
 | `performance.yml` | Weekly schedule, manual | Macrobenchmark baseline profile generation |
 | `side-projects.yml` | Manual | Node.js quality for Firebase/Cloudflare side projects; PR blocking side-project validation is inside `ci-pr.yml` |
 | `release.yml` | Manual | Legacy signed release/publish dispatcher, with mandatory exact-source main CI + CodeQL verification before publication |
