@@ -405,6 +405,12 @@ class FirestoreReadQuotaExceededError extends Error {
     this.name = "FirestoreReadQuotaExceededError";
   }
 }
+class FirestoreListUnavailableError extends Error {
+  constructor() {
+    super("Firestore data unavailable. Try again later.");
+    this.name = "FirestoreListUnavailableError";
+  }
+}
 function guardFirestoreReads(): void {
   if (Date.now() < firestoreReadBlockedUntil) throw new FirestoreReadQuotaExceededError();
 }
@@ -942,7 +948,10 @@ async function listCollectionDocuments(
 ): Promise<FirestoreDocument[]> {
   guardFirestoreReads();
   const accessToken = await getGoogleAccessToken(env);
-  if (!accessToken) return [];
+  if (!accessToken) {
+    console.error("[admin-api] list docs credentials unavailable");
+    throw new FirestoreListUnavailableError();
+  }
 
   const docs: FirestoreDocument[] = [];
   const projectId = env.FIREBASE_PROJECT_ID.trim();
@@ -963,9 +972,9 @@ async function listCollectionDocuments(
 
     noteFirestoreReadFailure(response.status);
     if (!response.ok) {
-      const text = await response.text();
-      console.error("[admin-api] list docs failed", collectionId, response.status, text);
-      break;
+      console.error("[admin-api] list docs failed", response.status);
+      // A partial page set must never be cached or reported as complete.
+      throw new FirestoreListUnavailableError();
     }
 
     const payload = (await response.json()) as {
@@ -1132,8 +1141,8 @@ export async function handleAdminListScheduledEvents(request: Request, env: Env)
   let admin: { email: string } | null;
   try {
     admin = await verifyAccessRequest(request, env);
-  } catch (error) {
-    console.warn("[admin-api] adminListScheduledEvents auth failed", error);
+  } catch {
+    console.warn("[admin-api] adminListScheduledEvents auth failed");
     return jsonResponse({ error: "Invalid Cloudflare Access token" }, 401);
   }
   if (!admin) return jsonResponse({ error: "Missing Cloudflare Access token" }, 401);
@@ -2139,8 +2148,8 @@ async function handleAdminGetFlavorHubSummary(request: Request, env: Env): Promi
   let admin: { email: string } | null;
   try {
     admin = await verifyAccessRequest(request, env);
-  } catch (error) {
-    console.warn("[admin-api] adminGetFlavorHubSummary auth failed", error);
+  } catch {
+    console.warn("[admin-api] adminGetFlavorHubSummary auth failed");
     return jsonResponse({ error: "Invalid Cloudflare Access token" }, 401);
   }
   if (!admin) return jsonResponse({ error: "Missing Cloudflare Access token" }, 401);
@@ -2320,8 +2329,8 @@ async function handleAdminGetAnalyticsSummary(request: Request, env: Env): Promi
   let admin: { email: string } | null;
   try {
     admin = await verifyAccessRequest(request, env);
-  } catch (error) {
-    console.warn("[admin-api] adminGetAnalyticsSummary auth failed", error);
+  } catch {
+    console.warn("[admin-api] adminGetAnalyticsSummary auth failed");
     return jsonResponse({ error: "Invalid Cloudflare Access token" }, 401);
   }
   if (!admin) return jsonResponse({ error: "Missing Cloudflare Access token" }, 401);
@@ -3496,8 +3505,8 @@ async function handleAdminGetRevenueSummary(request: Request, env: Env): Promise
   let admin: { email: string } | null;
   try {
     admin = await verifyAccessRequest(request, env);
-  } catch (error) {
-    console.warn("[admin-api] adminGetRevenueSummary auth failed", error);
+  } catch {
+    console.warn("[admin-api] adminGetRevenueSummary auth failed");
     return jsonResponse({ error: "Invalid Cloudflare Access token" }, 401);
   }
   if (!admin) return jsonResponse({ error: "Missing Cloudflare Access token" }, 401);
@@ -4399,8 +4408,10 @@ export default {
           503,
           { "retry-after": String(FIRESTORE_READ_COOLDOWN_MS / 1000) },
         );
+      } else if (error instanceof FirestoreListUnavailableError) {
+        response = jsonResponse({ error: "Firestore data unavailable. Try again later." }, 502);
       } else {
-        console.error("[admin-api] unhandled error", error);
+        console.error("[admin-api] unhandled request error");
         response = jsonResponse({ error: "Internal server error" }, 500);
       }
     }
