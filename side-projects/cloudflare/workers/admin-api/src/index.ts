@@ -2790,8 +2790,7 @@ async function resolveAdMobAccountName(config: AdMobConfig, accessToken: string)
   if (!config.preferredAccountName) return accessibleAccounts[0];
   if (accessibleAccounts.includes(config.preferredAccountName)) return config.preferredAccountName;
   console.warn("[admin-api] ADMOB_PUBLISHER_ID inaccessible for token, using fallback", {
-    preferredAccount: config.preferredAccountName,
-    fallbackAccount: accessibleAccounts[0],
+    accountCount: accessibleAccounts.length,
   });
   return accessibleAccounts[0];
 }
@@ -3000,8 +2999,8 @@ async function fetchPlayLiveVersionNames(
       }
       const maxVersionCode = Math.max(...versionCodes);
       liveVersionNames.set(packageName, `1.0.${maxVersionCode}`);
-    } catch (error) {
-      console.warn("[admin-api] Play latest version lookup failed", { packageName, error });
+    } catch {
+      console.warn("[admin-api] Play latest version lookup failed");
     } finally {
       if (editId) {
         await deletePlayEdit(accessToken, packageName, editId);
@@ -3220,6 +3219,62 @@ async function persistAdPerformanceReport(
   ]);
 }
 
+// Only bounded, actionable messages may cross the report boundary. The
+// input may contain credentials, account identifiers or a legacy SDK error.
+function safeAdReportIssue(error: unknown): string {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const normalized = message.toLowerCase();
+  if (normalized.includes("oauth client was deleted") || normalized.includes("deleted_client")) {
+    return "AdMob token refresh failed: OAuth client was deleted.";
+  }
+  if (normalized.includes("requires an index")) {
+    return "Firestore query requires an index. Check index configuration.";
+  }
+  if (message.startsWith("AdMob token refresh failed")) {
+    return "AdMob token refresh failed. Check OAuth configuration and retry.";
+  }
+  if (message.startsWith("AdMob accounts fetch failed")) {
+    return "AdMob accounts fetch failed. Check account access and retry.";
+  }
+  if (message.startsWith("AdMob app-version report fetch failed")) {
+    return "AdMob app-version report fetch failed. Try again later.";
+  }
+  if (message.startsWith("AdMob report fetch failed")) {
+    return "AdMob report fetch failed. Try again later.";
+  }
+  switch (message) {
+    case "Missing AdMob env (ADMOB_CLIENT_ID/SECRET/REFRESH_TOKEN)":
+    case "Missing app catalog for latest-version report":
+    case "No ad performance report found yet.":
+    case "AdMob accounts fetch succeeded but no accessible account was returned":
+    case "Missing FIREBASE_SERVICE_ACCOUNT_JSON for Play latest-version lookup":
+    case "Firestore data unavailable. Try again later.":
+    case "Firestore read quota exhausted":
+      return message;
+    default:
+      return "Ad performance report unavailable. Try again later.";
+  }
+}
+
+function sanitizeStoredReportIssues(report: Record<string, unknown>): Record<string, unknown> {
+  const sanitized = { ...report };
+  if (typeof sanitized.issue === "string" && sanitized.issue) {
+    sanitized.issue = safeAdReportIssue(sanitized.issue);
+  } else {
+    delete sanitized.issue;
+  }
+  if (sanitized.today && typeof sanitized.today === "object" && !Array.isArray(sanitized.today)) {
+    const today = { ...(sanitized.today as Record<string, unknown>) };
+    if (typeof today.issue === "string" && today.issue) {
+      today.issue = safeAdReportIssue(today.issue);
+    } else {
+      delete today.issue;
+    }
+    sanitized.today = today;
+  }
+  return sanitized;
+}
+
 async function generateTodayReport(env: Env): Promise<TodayReportPayload> {
   const now = new Date();
   const reportBase: Omit<TodayReportPayload, "status" | "totals"> = {
@@ -3271,12 +3326,13 @@ async function generateTodayReport(env: Env): Promise<TodayReportPayload> {
       formatBreakdown,
     };
   } catch (error) {
+    console.warn("[admin-api] daily ad report failed", safeAdReportIssue(error));
     return {
       ...reportBase,
       status: "error",
       totals: zeroAdTotals(),
       formatBreakdown: [],
-      issue: error instanceof Error ? error.message : "Unknown report generation error",
+      issue: safeAdReportIssue(error),
     };
   }
 }
@@ -3418,6 +3474,7 @@ async function generateTodayLatestLiveReport(
       apps,
     };
   } catch (error) {
+    console.warn("[admin-api] latest-version ad report failed", safeAdReportIssue(error));
     return {
       ...reportBase,
       status: "error",
@@ -3427,7 +3484,7 @@ async function generateTodayLatestLiveReport(
       unmappedRows: 0,
       formatBreakdown: [],
       apps: [],
-      issue: error instanceof Error ? error.message : "Unknown latest-version report generation error",
+      issue: safeAdReportIssue(error),
     };
   }
 }
@@ -3479,6 +3536,7 @@ async function generateAndStoreWeeklyReport(
     await persistAdPerformanceReport(env, report, source, actor);
     return report;
   } catch (error) {
+    console.warn("[admin-api] weekly ad report failed", safeAdReportIssue(error));
     const report: WeeklyReportPayload = {
       generatedAt: now.toISOString(),
       rangeStart: formatDate(rangeStartDate),
@@ -3488,7 +3546,7 @@ async function generateAndStoreWeeklyReport(
       thresholds,
       totals: zeroAdTotals(),
       alerts: [],
-      issue: error instanceof Error ? error.message : "Unknown report generation error",
+      issue: safeAdReportIssue(error),
     };
     report.today = await generateTodayReport(env);
     await persistAdPerformanceReport(env, report, source, actor);
@@ -3644,6 +3702,7 @@ function normalizeWeeklyReport(
     };
   }
 
+  const sanitized = sanitizeStoredReportIssues(raw);
   return {
     generatedAt: asString(raw.generatedAt) || new Date().toISOString(),
     rangeStart: asString(raw.rangeStart),
@@ -3661,8 +3720,8 @@ function normalizeWeeklyReport(
         ? raw.diagnosticReasonCounts
         : {},
     alerts: Array.isArray(raw.alerts) ? raw.alerts : [],
-    issue: asString(raw.issue) || undefined,
-    today: raw.today,
+    issue: sanitized.issue,
+    today: sanitized.today,
   };
 }
 
@@ -3676,8 +3735,8 @@ async function handleAdPerformance(request: Request, env: Env): Promise<Response
   let admin: { email: string } | null;
   try {
     admin = await verifyAccessRequest(request, env);
-  } catch (error) {
-    console.warn("[admin-api] adPerformance auth failed", error);
+  } catch {
+    console.warn("[admin-api] adPerformance auth failed");
     return jsonResponse({ error: "Invalid Cloudflare Access token" }, 401);
   }
   if (!admin) return jsonResponse({ error: "Missing Cloudflare Access token" }, 401);
@@ -4437,7 +4496,11 @@ export default {
         await generateAndStoreWeeklyReport(env, "scheduler");
       }
     } catch (error) {
-      console.error("[admin-api] scheduled handler failed", { cron: controller.cron, error });
+      if (controller.cron === SCHEDULE_CRON_WEEKLY_AD_REPORT) {
+        console.error("[admin-api] weekly ad report scheduled handler failed");
+      } else {
+        console.error("[admin-api] scheduled handler failed", { cron: controller.cron, error });
+      }
     }
   },
 };
