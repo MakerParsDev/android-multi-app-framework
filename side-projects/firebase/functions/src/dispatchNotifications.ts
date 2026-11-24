@@ -54,32 +54,40 @@ export const dispatchNotifications = onSchedule(
         timeZone: "UTC",
     },
     async () => {
-        const db = getFirestore();
-
-        // 1. Aktif event'leri çek
-        const eventsSnap = await db
-            .collection("scheduled_events")
-            .where("status", "==", "scheduled")
-            .get();
-
-        if (eventsSnap.empty) {
-            logger.info("No scheduled events found.");
-            return;
-        }
-
-        logger.info(`Found ${eventsSnap.size} scheduled event(s).`);
-
-        for (const eventDoc of eventsSnap.docs) {
-            const event = eventDoc.data() as ScheduledEvent;
-
-            try {
-                await processEvent(db, eventDoc.id, event);
-            } catch (error) {
-                logger.error(`Error processing event ${eventDoc.id}`, { error });
-            }
+        try {
+            await dispatchScheduledNotifications();
+        } catch {
+            throw new Error("Scheduled notification dispatch failed");
         }
     },
 );
+
+async function dispatchScheduledNotifications(): Promise<void> {
+    const db = getFirestore();
+
+    // 1. Aktif event'leri çek
+    const eventsSnap = await db
+        .collection("scheduled_events")
+        .where("status", "==", "scheduled")
+        .get();
+
+    if (eventsSnap.empty) {
+        logger.info("No scheduled events found.");
+        return;
+    }
+
+    logger.info(`Found ${eventsSnap.size} scheduled event(s).`);
+
+    for (const eventDoc of eventsSnap.docs) {
+        const event = eventDoc.data() as ScheduledEvent;
+
+        try {
+            await processEvent(db, eventDoc.id, event);
+        } catch {
+            logger.error("Scheduled event processing failed");
+        }
+    }
+}
 
 /**
  * Tek bir event'i işler: tarih/gün kontrolü, timezone eşleştirmesi, FCM gönderimi.
@@ -113,8 +121,7 @@ async function processEvent(
 
     if (effectiveEvent.topic?.trim()) {
         logger.warn(
-            `Event "${effectiveEvent.name}" contains topic="${effectiveEvent.topic}" but dispatch ` +
-            "currently uses timezone/device targeting only (topic is metadata-only).",
+            "Scheduled event topic is metadata-only; dispatch uses timezone/device targeting.",
         );
     }
 
@@ -133,13 +140,13 @@ async function processEvent(
         return;
     }
 
-    logger.info(`Processing event "${effectiveEvent.name}" for timezone(s): ${eligibleTimezones.join(", ")}`);
+    logger.info("Processing scheduled event", { timezoneCount: eligibleTimezones.length });
 
     // 4. Bu timezone'lardaki cihazları çek
     const devices = await getDevicesForTimezones(db, eligibleTimezones, effectiveEvent.packages);
 
     if (devices.length === 0) {
-        logger.info(`No devices found for timezones: ${eligibleTimezones.join(", ")}`);
+        logger.info("No devices found for scheduled event", { timezoneCount: eligibleTimezones.length });
         // Yine de timezone'ları gönderildi olarak işaretle
         await markTimezonesAsSent(db, eventId, eligibleTimezones);
         return;
@@ -167,10 +174,11 @@ async function processEvent(
         allInvalidTokens.push(...result.invalidTokens);
     }
 
-    logger.info(
-        `Event "${effectiveEvent.name}": sent=${totalSuccess}, failed=${totalFailure}, ` +
-        `invalidTokens=${allInvalidTokens.length}`,
-    );
+    logger.info("Scheduled event delivery completed", {
+        successCount: totalSuccess,
+        failureCount: totalFailure,
+        invalidTokenCount: allInvalidTokens.length,
+    });
 
     // 6. Geçersiz token'ları temizle
     if (allInvalidTokens.length > 0) {
@@ -208,9 +216,7 @@ async function resetSentTimezonesIfPeriodElapsed(
         if (isRecurrenceResetDue(currentEvent.recurrence, lastResetMillis, nowMillis)) {
             updates.sentTimezones = [];
             updates.lastResetAt = nowTimestamp;
-            logger.info(
-                `Reset sentTimezones for recurrence event "${currentEvent.name}" (eventId=${eventId}).`,
-            );
+            logger.info("Reset sentTimezones for recurring scheduled event");
         } else if (!currentEvent.lastResetAt) {
             updates.lastResetAt = nowTimestamp;
         }
@@ -359,7 +365,7 @@ async function markTimezonesAsSent(
         // Tek seferlik event ve hedeflenen timezone'lara gönderim tamamlandıysa → "sent"
         if (!event.recurrence && allSent.length >= requiredTimezoneCount) {
             updateData.status = "sent";
-            logger.info(`Event "${event.name}" marked as SENT (targeted timezones covered).`);
+            logger.info("Scheduled event marked as SENT (targeted timezones covered)");
         }
 
         transaction.update(eventRef, updateData);
