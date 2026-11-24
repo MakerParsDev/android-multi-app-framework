@@ -19,6 +19,8 @@ let playError;
 let requests;
 let writes;
 let errorLogs;
+let warningLogs;
+let appCheckError;
 let authFailureCode;
 let authCalls;
 
@@ -34,19 +36,22 @@ before(() => {
   requests = [];
   writes = [];
   errorLogs = [];
+  warningLogs = [];
   authCalls = [];
   mock.method(logger, "error", (...args) => errorLogs.push(args));
+  mock.method(logger, "warn", (...args) => warningLogs.push(args));
 
   mock.method(auth, "verifyIdToken", async (token, checkRevoked) => {
     assert.equal(token, "fake-id-token");
     authCalls.push({ checkRevoked });
     if (checkRevoked && authFailureCode) {
-      throw Object.assign(new Error("synthetic Auth rejection"), { code: authFailureCode });
+      throw Object.assign(new Error("synthetic Auth rejection fake-id-token"), { code: authFailureCode, response: { headers: { authorization: "Bearer fake-id-token" } } });
     }
     return { uid: "fake-user" };
   });
   mock.method(appCheck, "verifyToken", async (token) => {
     assert.equal(token, "fake-appcheck-token");
+    if (appCheckError) throw appCheckError;
     return {};
   });
   mock.method(db, "collection", (collection) => {
@@ -158,6 +163,7 @@ test("Google Play v186 purchase verifier preserves fail-closed premium entitleme
     };
     const requestsBefore = requests.length;
     const writesBefore = writes.length;
+    const warningsBefore = warningLogs.length;
     try {
       for (const code of ["auth/id-token-revoked", "auth/user-disabled", "auth/user-not-found"]) {
         authFailureCode = code;
@@ -166,6 +172,7 @@ test("Google Play v186 purchase verifier preserves fail-closed premium entitleme
       }
       assert.equal(requests.length, requestsBefore);
       assert.equal(writes.length, writesBefore);
+      assert.deepEqual(warningLogs.slice(warningsBefore), Array.from({ length: 3 }, () => ["verifyPurchase auth failed"]));
     } finally {
       authFailureCode = undefined;
     }
@@ -271,6 +278,22 @@ test("Google Play v186 purchase verifier preserves fail-closed premium entitleme
     assert.equal(writes.length, beforeWrites);
   });
 
+  await t.test("App Check errors deny access without logging SDK details", async () => {
+    const beforeRequests = requests.length;
+    const beforeWrites = writes.length;
+    const beforeWarnings = warningLogs.length;
+    appCheckError = Object.assign(new Error("fake-appcheck-token"), { response: { config: { headers: { "X-Firebase-AppCheck": "fake-appcheck-token" } } } });
+    try {
+      const response = await invoke(fakeRequest());
+      assert.equal(response.code, 401);
+      assert.equal(requests.length, beforeRequests);
+      assert.equal(writes.length, beforeWrites);
+      assert.deepEqual(warningLogs.slice(beforeWarnings), [["verifyPurchase app check failed"]]);
+    } finally {
+      appCheckError = undefined;
+    }
+  });
+
   await t.test("malformed payload fails without Google Play verification", async () => {
     const beforeRequests = requests.length;
     const response = await invoke(fakeRequest({ body: { packageName: "invalid" } }));
@@ -285,15 +308,13 @@ test("Google Play v186 purchase verifier preserves fail-closed premium entitleme
     playError = new Error(`synthetic Play API failure: ${unsafeUrl}`);
     playError.response = { config: { url: unsafeUrl }, status: 403 };
     try {
-      const response = await invoke(fakeRequest());
+      const response = await invoke(fakeRequest({ body: { productId: "synthetic-private@example.invalid" } }));
       assert.equal(response.code, 502);
       assert.equal(response.payload.verified, false);
       assert.equal(writes.length, beforeWrites);
       assert.equal(errorLogs.length, beforeErrorLogs + 1);
       assert.equal(errorLogs.at(-1)[0], "verifyPurchase failed");
-      assert.deepEqual(Object.keys(errorLogs.at(-1)[1]).sort(), [
-        "packageName", "productId", "purchaseType", "uid",
-      ]);
+      assert.deepEqual(errorLogs.at(-1), ["verifyPurchase failed", { purchaseType: "subs" }]);
       assert.equal(
         inspect(errorLogs.at(-1), { depth: 8, showHidden: true }).includes("fake-purchase-token"),
         false,
