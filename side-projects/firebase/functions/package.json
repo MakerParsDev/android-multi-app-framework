@@ -31,14 +31,14 @@
         "googleapis": "^190.0.0"
     },
     "devDependencies": {
-        "eslint": "^10.15.0",
+        "eslint": "^10.16.0",
         "typescript": "^5.7.0",
-        "typescript-eslint": "^8.73.0"
+        "typescript-eslint": "^8.75.0"
     },
     "overrides": {
         "brace-expansion": "^1.1.18",
         "glob": "^10.4.5",
-        "minimatch": "11.0.1",
+        "minimatch": "11.0.10",
         "rimraf": "^5.0.10",
         "gaxios": "^7.1.4",
         "uuid": "^11.1.1",
