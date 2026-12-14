@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -492,7 +493,7 @@ def test_play_internal_builds_attests_and_publishes_one_exact_aab() -> None:
     assert node["with"]["node-version"] == "24.18.0"
     dependencies = named_step(job, "Install pinned Play publisher dependencies")
     assert "--require-hashes" in dependencies["run"]
-    assert "requirements-play-publisher.lock" in dependencies["run"]
+    assert "requirements-play-publisher.txt" in dependencies["run"]
     build = named_step(job, "Build one signed AAB with next Play version code")
     assert "scripts/doppler-run.sh" in build["run"]
     assert "build_play_internal_release.sh" in build["run"]
@@ -638,7 +639,7 @@ def test_legacy_release_bootstrap_is_pinned_and_hash_verified() -> None:
     ):
         step = named_step(job, title)["run"]
         assert "--require-hashes" in step
-        assert "scripts/ci/requirements-play-publisher.lock" in step
+        assert "scripts/ci/requirements-play-publisher.txt" in step
         assert "pip install --quiet" not in step
 
     assert "scripts/ci/install_doppler_cli.sh" in named_step(
@@ -648,10 +649,10 @@ def test_legacy_release_bootstrap_is_pinned_and_hash_verified() -> None:
 
 def test_play_publisher_lock_matches_direct_requirement_pins() -> None:
     requirements = (
-        ROOT / "scripts/ci/requirements-play-publisher.txt"
+        ROOT / "scripts/ci/requirements-play-publisher.in"
     ).read_text(encoding="utf-8")
     lock = (
-        ROOT / "scripts/ci/requirements-play-publisher.lock"
+        ROOT / "scripts/ci/requirements-play-publisher.txt"
     ).read_text(encoding="utf-8")
     direct_pins = [
         line.strip()
@@ -663,6 +664,53 @@ def test_play_publisher_lock_matches_direct_requirement_pins() -> None:
         assert any(line.startswith(pin + " ") for line in lock.splitlines()), (
             f"Play publisher lock is stale: {pin}"
         )
+
+
+def test_play_publisher_lock_respects_minimum_versions() -> None:
+    directory = ROOT / "scripts/ci"
+    requirements = (directory / "requirements-play-publisher.in").read_text(encoding="utf-8")
+    lock = (directory / "requirements-play-publisher.txt").read_text(encoding="utf-8")
+    versions = dict(re.findall(r"^([A-Za-z0-9_.-]+)==([^\s;]+)", lock, re.M))
+
+    def numeric_version(value: str) -> tuple[int, ...]:
+        assert re.fullmatch(r"\d+(?:\.\d+)*", value), f"Unexpected version: {value}"
+        parts = tuple(map(int, value.split(".")))
+        return parts + (0,) * max(0, 8 - len(parts))
+
+    floors = re.findall(r"^([A-Za-z0-9_.-]+)>=(\S+)$", requirements, re.M)
+    floor_by_name = dict(floors)
+    for name, minimum in {"cryptography": "50.0.0", "pyasn1": "0.6.5", "urllib3": "2.8.0"}.items():
+        assert name in floor_by_name, f"Missing security floor: {name}"
+        assert numeric_version(floor_by_name[name]) >= numeric_version(minimum)
+    for name, floor in floors:
+        assert name in versions, f"Missing publisher dependency: {name}"
+        assert numeric_version(versions[name]) >= numeric_version(floor), (
+            f"Publisher lock below minimum: {name}>={floor}"
+        )
+
+
+def test_play_publisher_lock_uses_dependabot_layout_and_hashes() -> None:
+    directory = ROOT / "scripts/ci"
+    source = directory / "requirements-play-publisher.in"
+    compiled = directory / "requirements-play-publisher.txt"
+    assert source.is_file() and compiled.is_file()
+    assert not (directory / "requirements-play-publisher.lock").exists()
+    lock = compiled.read_text(encoding="utf-8")
+    assert "pip-compile" in lock and "--generate-hashes" in lock
+    assert source.name in lock and compiled.name in lock
+    entries = []
+    for line in lock.splitlines():
+        stripped = line.strip().removesuffix(chr(92)).rstrip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if re.fullmatch(r"[A-Za-z0-9_.-]+==[^\s;]+", stripped):
+            entries.append([stripped, 0])
+        else:
+            assert entries and re.fullmatch(
+                r"--hash=sha256:[0-9a-f]{64}", stripped
+            ), f"Unexpected unhashed publisher requirement: {stripped}"
+            entries[-1][1] += 1
+    assert entries and all(count > 0 for _, count in entries)
 
 
 def test_ad_inspector_is_opt_in_and_limited_to_issue_337_internal_builds() -> None:

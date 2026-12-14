@@ -292,7 +292,7 @@ jobs:
           python3 scripts/ci/verify_play_service_account_project.py --expected-project-id makerpars-oaslananka-mobil
           python3 -m pip install --disable-pip-version-check \
             --require-hashes \
-            --requirement scripts/ci/requirements-play-publisher.lock
+            --requirement scripts/ci/requirements-play-publisher.txt
           python3 scripts/ci/fetch_play_version_codes.py \
             --flavors "$RESOLVED_FLAVORS_CSV" \
             --tracks all \
@@ -426,7 +426,7 @@ jobs:
         run: |
           python3 -m pip install --disable-pip-version-check \
             --require-hashes \
-            --requirement scripts/ci/requirements-play-publisher.lock
+            --requirement scripts/ci/requirements-play-publisher.txt
           python3 scripts/ci/verify_play_console_access.py \
             --flavors "$RESOLVED_FLAVORS_CSV"
 

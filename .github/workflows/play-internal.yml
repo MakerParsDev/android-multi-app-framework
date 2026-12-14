@@ -83,7 +83,7 @@ jobs:
           python3 -m pip install \
             --disable-pip-version-check \
             --require-hashes \
-            --requirement scripts/ci/requirements-play-publisher.lock
+            --requirement scripts/ci/requirements-play-publisher.txt
 
       - name: Validate release inputs
         id: release-inputs
