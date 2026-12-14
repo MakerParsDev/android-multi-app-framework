@@ -666,6 +666,29 @@ def test_play_publisher_lock_matches_direct_requirement_pins() -> None:
         )
 
 
+def test_play_publisher_lock_respects_minimum_versions() -> None:
+    directory = ROOT / "scripts/ci"
+    requirements = (directory / "requirements-play-publisher.in").read_text(encoding="utf-8")
+    lock = (directory / "requirements-play-publisher.txt").read_text(encoding="utf-8")
+    versions = dict(re.findall(r"^([A-Za-z0-9_.-]+)==([^\s;]+)", lock, re.M))
+
+    def numeric_version(value: str) -> tuple[int, ...]:
+        assert re.fullmatch(r"\d+(?:\.\d+)*", value), f"Unexpected version: {value}"
+        parts = tuple(map(int, value.split(".")))
+        return parts + (0,) * max(0, 8 - len(parts))
+
+    floors = re.findall(r"^([A-Za-z0-9_.-]+)>=(\S+)$", requirements, re.M)
+    floor_by_name = dict(floors)
+    for name, minimum in {"cryptography": "50.0.0", "pyasn1": "0.6.5", "urllib3": "2.8.0"}.items():
+        assert name in floor_by_name, f"Missing security floor: {name}"
+        assert numeric_version(floor_by_name[name]) >= numeric_version(minimum)
+    for name, floor in floors:
+        assert name in versions, f"Missing publisher dependency: {name}"
+        assert numeric_version(versions[name]) >= numeric_version(floor), (
+            f"Publisher lock below minimum: {name}>={floor}"
+        )
+
+
 def test_play_publisher_lock_uses_dependabot_layout_and_hashes() -> None:
     directory = ROOT / "scripts/ci"
     source = directory / "requirements-play-publisher.in"
