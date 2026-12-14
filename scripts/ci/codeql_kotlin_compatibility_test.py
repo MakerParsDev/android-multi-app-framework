@@ -52,6 +52,11 @@ class CodeqlKotlinCompatibilityTest(unittest.TestCase):
         # Keep historical extractor baseline and review-date ordering enforceable
         # without pinning tests to a particular monthly policy-review date.
         self.assertGreaterEqual(numeric_version(policy["codeql_bundle_version"]), (2, 27, 1))
+        self.assertGreaterEqual(
+            numeric_version(policy["last_observed_codeql_bundle_version"]),
+            numeric_version(policy["codeql_bundle_version"]),
+            "Observed CLI must not be older than the reviewed eligibility baseline",
+        )
         last_checked = date.fromisoformat(policy["kotlin"]["checked_on"])
         next_review = date.fromisoformat(policy["kotlin"]["next_review_on"])
         self.assertLessEqual(last_checked, date.today())

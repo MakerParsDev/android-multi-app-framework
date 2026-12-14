@@ -32,6 +32,13 @@ class TestCanaryFramework(unittest.TestCase):
         self.assertEqual(result.artifact["status"], "VERSION_ELIGIBLE_LIVE_CODEQL_REQUIRED")
         self.assertFalse(result.artifact["executed_codeql_extractor"])
 
+    def test_observed_codeql_2276_preserves_existing_kotlin_ceiling(self):
+        result = run_kotlin_codeql_canary(candidate_version="2.4.21", codeql_bundle_version="2.27.6")
+        self.assertTrue(result.success)
+        self.assertFalse(result.artifact["executed_codeql_extractor"])
+        blocked = run_kotlin_codeql_canary(candidate_version="2.4.22", codeql_bundle_version="2.27.6")
+        self.assertFalse(blocked.success)
+
     def test_firebase_stream_json_canary_fail(self):
         result = run_firebase_stream_json_canary(candidate_stream_json_version="3.5.0")
         self.assertFalse(result.success)
