@@ -5,9 +5,10 @@
     "current_configured_version": "2.4.21",
     "supported_max_exclusive": "2.4.22",
     "owner": "platform-engineering/ci",
-    "checked_on": "2026-11-22",
-    "next_review_on": "2026-12-06",
+    "checked_on": "2026-12-14",
+    "next_review_on": "2026-12-28",
     "reference": "https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/",
-    "rationale": "As of 2026-11-22, official CodeQL supported-languages matrix covers Kotlin 2.4.2x, including 2.4.21; this matrix does not prove the repository-pinned older CodeQL CLI 2.27.4 extractor is compatible. The exclusive 2.4.22 ceiling permits only the reviewed patch candidate. Static eligibility is not extractor success: require exact-head CodeQL Kotlin extraction, representative app and Compose/KSP build canary, full required CI and Mergify speculative gates before merging."
-  }
+    "rationale": "Reviewed 2026-12-14: the official supported-languages matrix covers Kotlin 2.4.2x. Protected-main CodeQL run 49179805028 on ed529712c86a97d574d31eaf8471be2e3ae64650 and PR #1397 run 49185286087 on 24c974604294d7e014ebf041553a046534e188ea logged CLI 2.27.6, successful representative Android build and Java/Kotlin analysis. Retain 2.27.4 as the historically reviewed static eligibility baseline and existing emergency fallback, not the newly observed runtime; the fallback was not freshly executed. Keep the exclusive 2.4.22 ceiling unchanged. Static eligibility is not extractor success: require exact-head CodeQL Kotlin extraction, representative app and Compose/KSP build canary, full required CI and Mergify speculative gates before merging. Evidence: https://github.com/MakerParsDev/android-multi-app-framework/actions/runs/49179805028 ; https://github.com/MakerParsDev/android-multi-app-framework/actions/runs/49185286087 ; https://codeql.github.com/docs/codeql-overview/codeql-changelog/codeql-cli-2.27.6/"
+  },
+  "last_observed_codeql_bundle_version": "2.27.6"
 }
