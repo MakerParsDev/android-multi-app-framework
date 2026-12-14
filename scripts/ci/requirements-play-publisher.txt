@@ -1,5 +1,5 @@
-google-api-python-client==2.202.0
-google-auth==2.62.2
+google-api-python-client==2.204.0
+google-auth==2.63.4
 idna>=3.20
 protobuf>=7.36.2
-certifi>=2026.10.23
+certifi>=2026.11.20
