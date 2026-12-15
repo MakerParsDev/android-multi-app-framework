@@ -330,6 +330,21 @@ jobs:
           echo "Running Gradle tasks: ${TASKS[*]}"
           scripts/doppler-run.sh -- ./gradlew "${TASKS[@]}" --stacktrace --no-daemon --max-workers=2
 
+      - name: Verify compiled release AAB Firebase identities before Play upload
+        if: inputs.do_build && inputs.build_type == 'Release' && (inputs.do_internal_test || inputs.do_publish)
+        env:
+          RESOLVED_FLAVORS_CSV: ${{ needs.resolve-flavors.outputs.flavors_csv }}
+        run: |
+          set -euo pipefail
+          # Official bundletool with pinned digest; no release APK signing required.
+          jar="$RUNNER_TEMP/bundletool-all-1.18.2.jar"
+          curl --fail --silent --show-error --location --retry 2 \
+            --connect-timeout 15 --max-time 120 \
+            "https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar" \
+            --output "$jar"
+          printf '%s  %s\n' '378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584' "$jar" | sha256sum --check --status
+          python3 scripts/ci/verify_release_aab_firebase.py --flavors "$RESOLVED_FLAVORS_CSV" --bundletool "$jar"
+
       - name: Verify generated release Google Sign-In resource before Play upload
         if: inputs.do_build && inputs.build_type == 'Release' && (inputs.do_internal_test || inputs.do_publish)
         env:
