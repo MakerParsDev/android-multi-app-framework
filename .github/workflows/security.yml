@@ -166,6 +166,7 @@ jobs:
           python3 scripts/ci/mucizedualar_remaining_arabic_source_integrity_test.py
           python3 scripts/ci/validate_legacy_release_request_test.py
           python3 scripts/ci/verify_play_generated_apk_test.py
+          python3 scripts/ci/verify_release_aab_firebase_test.py
           python3 scripts/ci/verify_release_auth_resource_test.py
           python3 scripts/ci/professional_ci_workflows_test.py
           python3 scripts/ci/assert_device_junit_test.py
