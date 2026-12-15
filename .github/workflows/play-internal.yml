@@ -121,6 +121,18 @@ jobs:
           set -euo pipefail
           scripts/doppler-run.sh -- bash scripts/ci/build_play_internal_release.sh
 
+      - name: Verify compiled release AAB Firebase and AdMob resources
+        env:
+          RELEASE_FLAVOR: ${{ steps.release-inputs.outputs.flavor }}
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/bundletool-all-1.18.2.jar"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            "https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar" \
+            --output "$jar"
+          printf '%s  %s\n' '378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584' "$jar" | sha256sum --check --status
+          python3 scripts/ci/verify_release_aab_firebase.py --flavors "$RELEASE_FLAVOR" --bundletool "$jar"
+
       - name: Prepare exact AAB and checksum
         id: artifact
         env:
