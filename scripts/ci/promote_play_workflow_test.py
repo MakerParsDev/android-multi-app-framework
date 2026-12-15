@@ -36,5 +36,17 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("releaseStatus", text)
 
 
+    def test_exact_apk_resource_gate_precedes_production_mutation(self):
+        doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        steps = doc["jobs"]["promote"]["steps"]
+        names = [step.get("name") for step in steps]
+        gate = names.index("Verify exact Play Internal APK before production")
+        self.assertLess(gate, names.index("Preview or promote exact Internal version"))
+        self.assertFalse(steps[gate].get("continue-on-error", False))
+        self.assertEqual(steps[gate]["if"], "inputs.mode == 'publish'")
+        self.assertIn("verify_play_generated_apk.py", steps[gate]["run"])
+        self.assertIn('--version-code "$INTERNAL_CODE"', steps[gate]["run"])
+
+
 if __name__ == "__main__":
     unittest.main()

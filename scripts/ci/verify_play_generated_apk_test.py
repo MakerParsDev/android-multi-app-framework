@@ -224,6 +224,44 @@ def test_parse_sdk_settings_from_exact_release_properties():
             raises(lambda: read_toolchain_sdk_values(path))
 
 
+def test_compiled_ad_resources_reject_stale_localized_ids():
+    from compiled_ad_resources import AD_RESOURCE_FIELDS, expected_ad_resources, validate_ad_resources
+    expected = expected_ad_resources("amenerrasulu")
+    assert len(expected) == 20
+    output = "\n".join(
+        f"resource 0x7f180{i:03x} string/{name}\n  () {chr(34)}{value}{chr(34)}"
+        for i, (name, value) in enumerate(expected.items())
+    )
+    records = parse_resources(output, AD_RESOURCE_FIELDS)
+    assert len(validate_ad_resources(records, expected)) == len(expected)
+    native = "ad_unit_native"
+    records[native].append(("tr", expected[native]))
+    validate_ad_resources(records, expected)
+    records[native].append(("en", "ca-app-pub-1234567890123456/9876543210"))
+    raises(lambda: validate_ad_resources(records, expected))
+    records[native].pop()
+    records[native].append(("tr", expected[native]))
+    raises(lambda: validate_ad_resources(records, expected))
+    records[native] = [("", None)]
+    raises(lambda: validate_ad_resources(records, expected))
+    records.pop(native)
+    raises(lambda: validate_ad_resources(records, expected))
+
+
+def test_compiled_ad_catalog_all_flavors_and_obsolete_resource():
+    import json
+    from pathlib import Path
+    from compiled_ad_resources import expected_ad_resources, validate_ad_resources
+    root = Path(__file__).resolve().parents[2]
+    catalog = json.loads((root / ".ci/apps.json").read_text(encoding="utf-8"))
+    for app in catalog:
+        expected = expected_ad_resources(app["flavor"])
+        records = {name: [("", value)] for name, value in expected.items()}
+        assert len(validate_ad_resources(records, expected)) == 20
+        records["ad_unit_interstitial_audio_stop"] = [("", expected["ad_unit_interstitial"])]
+        raises(lambda: validate_ad_resources(records, expected))
+
+
 def main() -> int:
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

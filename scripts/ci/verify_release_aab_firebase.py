@@ -16,6 +16,8 @@ import sys
 
 from verify_play_generated_apk import FIREBASE_FIELDS, validate_firebase_resources
 
+from compiled_ad_resources import AD_RESOURCE_FIELDS, expected_ad_resources, validate_ad_resources
+
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLETOOL_SHA256 = "378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584"
 HEADER = re.compile(r"^\s*0x[0-9a-fA-F]+\s+-\s+(.+?)\s*$")
@@ -24,7 +26,7 @@ DEFAULT = re.compile(r'^\s*\(default\)\s+-\s+\[STR\]\s+("(?:\\.|[^"\\])*")\s*$')
 LOCALE = re.compile(r'^\s*locale:\s*"([^"]+)"\s+-\s+\[STR\]\s+("(?:\\.|[^"\\])*")\s*$')
 
 
-def parse_bundle_resources(output: str) -> dict[str, list[tuple[str, str | None]]]:
+def parse_bundle_resources(output: str, fields=FIREBASE_FIELDS) -> dict[str, list[tuple[str, str | None]]]:
     """Preserve all Firebase resource configurations, rejecting unknown variants."""
     records: dict[str, list[tuple[str, str | None]]] = {}
     current: str | None = None
@@ -32,7 +34,7 @@ def parse_bundle_resources(output: str) -> dict[str, list[tuple[str, str | None]
         header = HEADER.fullmatch(line)
         if header:
             name = STRING.fullmatch(header.group(1))
-            current = name.group(1) if name and name.group(1) in FIREBASE_FIELDS else None
+            current = name.group(1) if name and name.group(1) in fields else None
             if current:
                 records.setdefault(current, [])
             continue
@@ -64,7 +66,8 @@ def check_bundletool(jar: Path) -> None:
         raise ValueError("bundletool SHA-256 mismatch")
 
 
-def inspect_release_aab(jar: Path, aab: Path, expected: dict) -> None:
+def inspect_release_aab(jar: Path, aab: Path, expected: dict,
+                        expected_ads: dict[str, str] | None = None) -> None:
     if not aab.is_file() or aab.suffix != ".aab":
         raise ValueError("exact release AAB is missing")
     try:
@@ -79,6 +82,8 @@ def inspect_release_aab(jar: Path, aab: Path, expected: dict) -> None:
     if proc.returncode:
         # Never echo raw bundle resources, signing credentials or API-key strings.
         raise ValueError("bundletool AAB resource dump failed")
+    if expected_ads is not None:
+        validate_ad_resources(parse_bundle_resources(proc.stdout, AD_RESOURCE_FIELDS), expected_ads)
     validate_firebase_resources(parse_bundle_resources(proc.stdout), expected)
 
 
@@ -92,7 +97,8 @@ def parse_flavors(value: str) -> list[str]:
 
 
 def audit_flavors(jar: Path, flavors: str, bundle_root: Path,
-                  config_path: Path = ROOT / "config/firebase-apps.json") -> int:
+                  config_path: Path = ROOT / "config/firebase-apps.json",
+                  catalog_path: Path | None = None) -> int:
     check_bundletool(jar)
     try:
         config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -106,7 +112,8 @@ def audit_flavors(jar: Path, flavors: str, bundle_root: Path,
         candidates = list((bundle_root / (flavor + "Release")).glob("*.aab"))
         if len(candidates) != 1:
             raise ValueError("expected exactly one AAB for release flavor " + flavor)
-        inspect_release_aab(jar, candidates[0], expected)
+        ads = expected_ad_resources(flavor, catalog_path) if catalog_path is not None else None
+        inspect_release_aab(jar, candidates[0], expected, ads)
         print("PASS: pre-upload AAB Firebase resources for " + flavor)
         count += 1
     return count
@@ -120,7 +127,8 @@ def main() -> int:
                         default=ROOT / "app/build/outputs/bundle")
     args = parser.parse_args()
     try:
-        count = audit_flavors(args.bundletool, args.flavors, args.bundle_root)
+        count = audit_flavors(args.bundletool, args.flavors, args.bundle_root,
+                             catalog_path=ROOT / ".ci/apps.json")
     except ValueError as exc:
         print("FAIL: " + str(exc), file=sys.stderr)
         return 1

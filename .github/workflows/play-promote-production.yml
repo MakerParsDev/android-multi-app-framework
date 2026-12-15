@@ -88,6 +88,21 @@ jobs:
           eval "$assignments"
           printf '%s\n' "$(dirname "$DOPPLER_BIN")" >> "$GITHUB_PATH"
 
+      - name: Set up pinned Android SDK for production APK audit
+        if: inputs.mode == 'publish'
+        run: |
+          set -euo pipefail
+          bash scripts/ci/setup-android-sdk.sh
+
+      - name: Verify exact Play Internal APK before production
+        if: inputs.mode == 'publish'
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          set -euo pipefail
+          scripts/doppler-run.sh -- python3 scripts/ci/verify_play_generated_apk.py \
+            --flavor "$REQUESTED_FLAVOR" --version-code "$INTERNAL_CODE"
+
       - name: Preview or promote exact Internal version
         env:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}

@@ -168,6 +168,41 @@ def test_release_workflow_fail_closed_before_play_upload() -> None:
     assert "verify_release_aab_firebase_test.py" in audit["run"]
 
 
+def test_compiled_bundle_ad_resource_locales_and_unknown_configs():
+    from compiled_ad_resources import AD_RESOURCE_FIELDS, expected_ad_resources, validate_ad_resources
+    expected = expected_ad_resources("amenerrasulu")
+    raw = "\n".join(
+        f"0x7f180{i:03x} - string/{name}\n  (default) - [STR] {json.dumps(value)}"
+        for i, (name, value) in enumerate(expected.items())
+    )
+    assert len(validate_ad_resources(parse_bundle_resources(raw, AD_RESOURCE_FIELDS), expected)) == 20
+    last = list(expected)[-1]
+    for extra in (
+        '  locale: "tr" - [STR] "old"',
+        '  locale: "en" - [REF] @string/other',
+        '  density: 320 - [STR] "unknown"',
+        f'  (default) - [STR] {json.dumps(expected[last])}',
+    ):
+        reject(lambda extra=extra: validate_ad_resources(
+            parse_bundle_resources(raw + "\n" + extra, AD_RESOURCE_FIELDS), expected))
+
+
+def test_internal_and_attested_aab_gates_precede_artifact_preparation():
+    for file, prepare in (
+        ("play-internal.yml", "Prepare exact AAB and checksum"),
+        ("release-attested.yml", "Prepare AAB and checksum"),
+    ):
+        workflow = yaml.safe_load((ROOT / ".github/workflows" / file).read_text(encoding="utf-8"))
+        steps = next(job["steps"] for job in workflow["jobs"].values()
+                     if any(step.get("name") == prepare for step in job["steps"]))
+        names = [step.get("name") for step in steps]
+        gate = names.index("Verify compiled release AAB Firebase and AdMob resources")
+        assert gate < names.index(prepare)
+        assert not steps[gate].get("continue-on-error", False)
+        assert "sha256sum --check --status" in steps[gate]["run"]
+        assert "verify_release_aab_firebase.py" in steps[gate]["run"]
+
+
 def main() -> int:
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
