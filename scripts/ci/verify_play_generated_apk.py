@@ -26,6 +26,8 @@ from verify_play_console_access import (
     try_read_from_dotenv,
 )
 
+from compiled_ad_resources import AD_RESOURCE_FIELDS, expected_ad_resources, validate_ad_resources
+
 ROOT = Path(__file__).resolve().parents[2]
 FIREBASE_FIELDS = (
     "google_app_id", "project_id", "gcm_defaultSenderId", "google_api_key",
@@ -40,14 +42,14 @@ WEB_CLIENT_PATTERN = re.compile(r"[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent
 MAX_APK_BYTES = 150 * 1024 * 1024
 
 
-def parse_resources(output: str) -> dict[str, list[tuple[str, str | None]]]:
+def parse_resources(output: str, fields=FIREBASE_FIELDS) -> dict[str, list[tuple[str, str | None]]]:
     """Track each resource configuration, even non-string references (fail closed)."""
     records: dict[str, list[tuple[str, str | None]]] = {}
     current: str | None = None
     for line in output.splitlines():
         if line.lstrip().startswith("resource "):
             match = RESOURCE_LINE.match(line)
-            current = match.group(1) if match and match.group(1) in FIREBASE_FIELDS else None
+            current = match.group(1) if match and match.group(1) in fields else None
             if current is not None:
                 records.setdefault(current, [])
             continue
@@ -171,7 +173,8 @@ def audit_manifest(
 ) -> dict[str, str | int]:
     proc = subprocess.run(
         [aapt2, "dump", "badging", str(apk_file)],
-        capture_output=True, text=True, timeout=120, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=120, check=False,
     )
     if proc.returncode:
         raise ValueError("APK package metadata could not be decoded by aapt2")
@@ -196,13 +199,17 @@ def find_aapt2(explicit: str | None) -> str:
     raise ValueError("aapt2 is unavailable; set --aapt2 or ANDROID_HOME")
 
 
-def audit_apk(apk_file: Path, aapt2: str, expected: dict) -> dict[str, str]:
+def audit_apk(apk_file: Path, aapt2: str, expected: dict,
+              expected_ads: dict[str, str] | None = None) -> dict[str, str]:
     proc = subprocess.run(
         [aapt2, "dump", "resources", str(apk_file)],
-        capture_output=True, text=True, timeout=120, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=120, check=False,
     )
     if proc.returncode:
         raise ValueError("Android resource table could not be decoded by aapt2")
+    if expected_ads is not None:
+        validate_ad_resources(parse_resources(proc.stdout, AD_RESOURCE_FIELDS), expected_ads)
     return validate_firebase_resources(parse_resources(proc.stdout), expected)
 
 
@@ -300,6 +307,7 @@ def main(argv: list[str] | None = None) -> int:
         expected = json.loads((ROOT / "config/firebase-apps.json").read_text())
         if args.flavor not in expected:
             raise ValueError("flavor has no expected Firebase configuration")
+        ads = expected_ad_resources(args.flavor)
         aapt2 = find_aapt2(args.aapt2)
         version_code = args.version_code
         if args.versions_file:
@@ -313,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.apk:
             if not args.apk.is_file():
                 raise ValueError("APK file does not exist")
-            result = audit_apk(args.apk, aapt2, expected[args.flavor])
+            result = audit_apk(args.apk, aapt2, expected[args.flavor], ads)
             manifest = audit_manifest(
                 args.apk, aapt2, package_name, version_code, min_sdk, target_sdk,
             )
@@ -328,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
                 apk_file = Path(temp) / "play-signed.apk"
                 download_play_signed_apk(catalog[args.flavor].package_name,
                                          version_code, apk_file, account)
-                result = audit_apk(apk_file, aapt2, expected[args.flavor])
+                result = audit_apk(apk_file, aapt2, expected[args.flavor], ads)
                 manifest = audit_manifest(
                     apk_file, aapt2, package_name, version_code, min_sdk, target_sdk,
                 )
@@ -337,6 +345,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "PASS", "flavor": args.flavor,
                           "versionCode": version_code,
                           "apkSha256": digest, "firebaseResources": result,
+                          "admobResources": {field: "verified" for field in ads},
                           "manifest": manifest},
                          sort_keys=True))
         return 0
