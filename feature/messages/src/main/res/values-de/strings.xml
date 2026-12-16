@@ -1,6 +1,7 @@
 <resources>
     <string name="messages_title">Nachrichten</string>
     <string name="messages_send">Nachricht senden</string>
+    <string name="messages_compose_action">Neue Nachricht verfassen</string>
     <string name="messages_empty">Noch keine Nachrichten</string>
     <string name="messages_empty_hint">Tippe unten rechts auf den Button, um eine Nachricht zu senden.</string>
     <string name="messages_empty_cta">@string/messages_send</string>
