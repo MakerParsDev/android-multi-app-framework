@@ -39,6 +39,18 @@ class ResumableAudioUriTest {
     }
 
     @Test
+    fun zeroBytePrivateAudioCannotTriggerColdPlaybackResumption() {
+        val filesDir = Files.createTempDirectory("audio-resume").toFile()
+        try {
+            val cache = File(filesDir, "audio_cache").apply { mkdirs() }
+            val emptyAudio = File(cache, "incomplete-download.mp3").apply { createNewFile() }
+            assertFalse(isResumableAudioUri(emptyAudio.toURI().toString(), filesDir))
+        } finally {
+            filesDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun bundledAssetsOnlyAllowSimpleRelativeNames() {
         val filesDir = Files.createTempDirectory("audio-resume").toFile()
         try {

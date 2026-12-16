@@ -166,7 +166,8 @@ internal fun isResumableAudioUri(uri: String?, filesDir: File): Boolean {
         return false
     }
     val privateCache = File(filesDir, "audio_cache").canonicalFile
-    return file.isFile && file.parentFile == privateCache
+    // A zero-byte download must never initiate cold foreground playback.
+    return file.isFile && file.parentFile == privateCache && file.length() > 0L
 }
 
 private data class AudioResumeBookmark(val uri: Uri, val positionMs: Long)
