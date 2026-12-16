@@ -42,10 +42,10 @@ class HttpPushRegistrationSender @Inject constructor(
             .build()
     }
 
-    override suspend fun send(payload: PushRegistrationPayload): Boolean = withContext(ioDispatcher) {
+    override suspend fun send(payload: PushRegistrationPayload): PushRegistrationOutcome = withContext(ioDispatcher) {
         if (pushRegistrationUrl.isBlank()) {
             Timber.d("Push registration URL is empty, skipping sync.")
-            return@withContext false
+            return@withContext PushRegistrationOutcome.MISSING_URL
         }
 
         val appCheckToken =
@@ -63,7 +63,7 @@ class HttpPushRegistrationSender @Inject constructor(
                     throwable = IllegalStateException("App Check token unavailable"),
                 ),
             )
-            return@withContext false
+            return@withContext PushRegistrationOutcome.APP_CHECK_UNAVAILABLE
         }
 
         var attempt = 0
@@ -72,7 +72,7 @@ class HttpPushRegistrationSender @Inject constructor(
             currentCoroutineContext().ensureActive()
             val result = runAttempt(payload, appCheckToken)
             if (result.successful) {
-                return@withContext true
+                return@withContext PushRegistrationOutcome.SUCCESS
             }
 
             val shouldRetry =
@@ -85,7 +85,7 @@ class HttpPushRegistrationSender @Inject constructor(
             logAttemptFailure(attempt = attempt, result = result, willRetry = shouldRetry)
             if (!shouldRetry) {
                 reportFinalFailureToCrashlytics(attempt = attempt, result = result)
-                return@withContext false
+                return@withContext classifyPushRegistrationFailure(result.statusCode, result.throwable)
             }
 
             val retryDelay = nextRetryDelayMillis()

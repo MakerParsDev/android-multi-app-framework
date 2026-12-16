@@ -104,20 +104,20 @@ class PushRegistrationManager @Inject constructor(
                     adRuntimeFunnelCounts = adRuntimeTelemetry.funnelCountsByFormat,
                     adRuntimeSuppressReasonCounts = adRuntimeTelemetry.suppressReasonCounts,
                 )
-                val sent = pushRegistrationSender.send(payload)
-                if (sent) {
+                val outcome = pushRegistrationSender.send(payload)
+                if (outcome.successful) {
                     preferencesDataSource.setPushSyncMeta(
                         token = fcmToken,
                         timestamp = payload.syncedAtEpochMs,
                     )
                 }
-                if (!sent) {
+                if (!outcome.successful) {
                     preferencesDataSource.markPushSyncFailure(
-                        reason = "send_failed:$reason",
+                        reason = "send_failed:${outcome.failureCode}:$reason",
                         token = fcmToken,
                         timestamp = attemptTimestamp,
                     )
-                    val message = "Push registration send returned false (reason=$reason)"
+                    val message = "Push registration send failed (category=${outcome.failureCode}, reason=$reason)"
                     Timber.w(message)
                     crashlytics.log(sanitizeLogMessage(message))
                     scheduleRetryIfNeeded(
@@ -125,7 +125,7 @@ class PushRegistrationManager @Inject constructor(
                         scheduleRetryOnFailure = scheduleRetryOnFailure,
                     )
                 }
-                sent
+                outcome.successful
             }.getOrElse { throwable ->
                 // Cancellation must propagate to WorkManager and must not be
                 // reported as a failed registration attempt.
