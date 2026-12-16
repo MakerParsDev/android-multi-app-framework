@@ -102,7 +102,7 @@ fun MessagesScreen(
         if (sendState != MessageSendState.Sending) sendInFlight = false
         if (showDialog && sendState == MessageSendState.Sent) dismissDialog()
     }
-    val sendLabel = stringResource(R.string.messages_send)
+    val composeLabel = stringResource(R.string.messages_compose_action)
     val dimens = LocalDimens.current
 
     Scaffold(
@@ -128,7 +128,7 @@ fun MessagesScreen(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Forum,
-                    contentDescription = sendLabel,
+                    contentDescription = composeLabel,
                     modifier = Modifier
                         .width(dimens.iconMd)
                         .height(dimens.iconMd),

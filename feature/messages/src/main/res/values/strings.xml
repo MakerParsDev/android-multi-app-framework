@@ -1,6 +1,7 @@
 <resources>
     <string name="messages_title">Mesajlar</string>
     <string name="messages_send">Mesaj Gönder</string>
+    <string name="messages_compose_action">Yeni mesaj yaz</string>
     <string name="messages_empty">Henüz mesajınız yok</string>
     <string name="messages_empty_hint">Sağ alttaki butona tıklayarak mesaj gönderebilirsiniz.</string>
     <string name="messages_empty_cta">@string/messages_send</string>

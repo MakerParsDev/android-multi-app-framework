@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -46,6 +47,31 @@ class MessageComposerLifecycleTest {
             }
         }
         rule.onNodeWithText(title).performClick()
+    }
+
+    @Test
+    fun emptyMessagesPageHasDistinctAccessibleComposeAction() {
+        rule.setContent {
+            AppTheme(flavorName = "namazvakitleri") {
+                MessagesScreen(
+                    uiState = MessagesUiState.Success(emptyList()),
+                    onSendMessage = { _, _, _ -> },
+                )
+            }
+        }
+
+        val compose = context.getString(R.string.messages_compose_action)
+        // The text CTA retains "Send Message"; the floating icon must not
+        // expose a second, indistinguishable click target to screen readers.
+        rule.onNodeWithText(title).assertExists()
+        rule.onNodeWithContentDescription(title, useUnmergedTree = true)
+            .assertDoesNotExist()
+        rule.onNodeWithContentDescription(compose, useUnmergedTree = true)
+            .assertExists()
+
+        // The new accessible name must still open the same composer.
+        rule.onNodeWithContentDescription(compose).performClick()
+        rule.onNodeWithText(subject).assertExists()
     }
 
     @Test fun cancelClosesComposerWithoutSending() {
