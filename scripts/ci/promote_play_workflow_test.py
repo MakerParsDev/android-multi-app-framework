@@ -46,6 +46,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(steps[gate]["if"], "inputs.mode == 'publish'")
         self.assertIn("verify_play_generated_apk.py", steps[gate]["run"])
         self.assertIn('--version-code "$INTERNAL_CODE"', steps[gate]["run"])
+        self.assertIn("--require-android-oauth", steps[gate]["run"])
 
 
 if __name__ == "__main__":

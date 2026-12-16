@@ -78,7 +78,13 @@ auto-increments a new AAB and therefore cannot guarantee artifact parity.
    relevant CI/CodeQL, and complete eight-signal health evidence; unresolved
    issue #1160 acceptance remains a blocker, not a release approval.
 3. Select publish only after acceptance. The existing protected production
-   environment gates the job. The script references the same already-uploaded
+   environment gates the job. The exact Play-generated APK audit also requires
+   successful signature verification, matching Play signing-key metadata, live
+   Firebase SHA-1 and SHA-256 registrations and Android OAuth client for the
+   same package, plus the matching embedded web client. Every Play signing-key\n   group must have a verified application APK (universal,
+   standalone or base master split). If the verified APK contains v3/v3.1\n   SDK-specific signing certificates, each must be registered. Missing access, ambiguous\n   signer evidence,
+   or incomplete group coverage stop this promotion. No Firebase credentials are needed in pull-request CI. The
+   gate reads configuration only and never registers certificates. The script references the same already-uploaded
    Internal versionCode, without building or uploading another AAB; it aborts
    if either track changed or if Production has an in-progress/halted release.
 4. Publication remains **100% only**, consistent with owner decision #1060.
