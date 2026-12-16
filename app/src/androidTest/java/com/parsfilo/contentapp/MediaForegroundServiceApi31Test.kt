@@ -186,6 +186,12 @@ class MediaForegroundServiceApi31Test {
             prefs.edit().clear().commit()
             assertFalse("An empty cold media button cannot start an FGS", receiver.canStart())
 
+            // A partially downloaded zero-byte file exists, but cannot play.
+            fixture.writeBytes(byteArrayOf())
+            prefs.edit().putString("last_played_local_uri", Uri.fromFile(fixture).toString())
+                .commit()
+            assertFalse("A zero-byte local bookmark cannot start an FGS", receiver.canStart())
+
             writeSilentWav(fixture, seconds = 20)
             prefs.edit().putString("last_played_local_uri", Uri.fromFile(fixture).toString())
                 .putLong("last_played_position_ms", 1_000L).commit()
