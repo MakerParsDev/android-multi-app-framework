@@ -262,6 +262,54 @@ def test_compiled_ad_catalog_all_flavors_and_obsolete_resource():
         raises(lambda: validate_ad_resources(records, expected))
 
 
+def test_live_oauth_gate_rejects_offline_mode():
+    from verify_play_generated_apk import main
+    assert main(["--flavor", "amenerrasulu", "--apk", "dummy.apk",
+                 "--require-android-oauth"]) == 1
+
+
+def test_live_oauth_gate_rejects_missing_credentials_before_network():
+    from pathlib import Path
+    from unittest.mock import patch
+    from verify_play_generated_apk import audit_live_android_oauth
+    with patch.dict("os.environ", {"FIREBASE_SERVICE_ACCOUNT_JSON": ""}):
+        raises(lambda: audit_live_android_oauth(
+            Path("dummy.apk"), "aapt2", EXPECTED, "com.example.fixture", "a" * 64,
+        ))
+
+
+def test_main_audits_every_rotated_key_and_rejects_unverified_group():
+    import contextlib
+    import io
+    import json
+    import os
+    from unittest.mock import patch
+    import verify_play_generated_apk as audit
+    hashes = ["1" * 64, "2" * 64]
+    metadata = {"generatedApks": [{"certificateSha256Hash": h} for h in hashes]}
+
+    def download(package, version, dest, account, *, all_signers):
+        assert all_signers
+        return metadata, [(hashes[0], dest), (hashes[1], dest.with_name("second.apk"))]
+
+    with patch.dict(os.environ, {"PLAY_SERVICE_ACCOUNT_JSON": "fixture"}), \
+         patch.object(audit, "load_service_account_value", return_value={}), \
+         patch.object(audit, "find_aapt2", return_value="fixture-aapt2"), \
+         patch.object(audit, "download_play_signed_apk", side_effect=download), \
+         patch.object(audit, "audit_apk", return_value={}) as resources, \
+         patch.object(audit, "audit_manifest", return_value={}), \
+         patch.object(audit, "apk_sha256", return_value="3" * 64), \
+         patch.object(audit, "audit_live_android_oauth", side_effect=hashes) as oauth:
+        args = ["--flavor", "amenerrasulu", "--version-code", "81", "--require-android-oauth"]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            assert audit.main(args) == 0
+        assert len(json.loads(out.getvalue())["oauthVerifiedApkSha256"]) == 2
+        assert oauth.call_count == resources.call_count == 2
+        oauth.side_effect = [hashes[0], hashes[0]]
+        with contextlib.redirect_stderr(io.StringIO()):
+            assert audit.main(args) == 1
+
+
 def main() -> int:
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
