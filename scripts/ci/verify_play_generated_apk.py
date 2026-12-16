@@ -9,6 +9,7 @@ changes a track, installs an APK, or logs credentials and API-key values.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -27,6 +28,10 @@ from verify_play_console_access import (
 )
 
 from compiled_ad_resources import AD_RESOURCE_FIELDS, expected_ad_resources, validate_ad_resources
+from verify_play_android_oauth import (
+    parse_verified_signers, select_signer_apks, validate_play_signer_groups,
+    validate_android_oauth,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 FIREBASE_FIELDS = (
@@ -199,8 +204,7 @@ def find_aapt2(explicit: str | None) -> str:
     raise ValueError("aapt2 is unavailable; set --aapt2 or ANDROID_HOME")
 
 
-def audit_apk(apk_file: Path, aapt2: str, expected: dict,
-              expected_ads: dict[str, str] | None = None) -> dict[str, str]:
+def read_apk_resources(apk_file: Path, aapt2: str) -> str:
     proc = subprocess.run(
         [aapt2, "dump", "resources", str(apk_file)],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -208,9 +212,75 @@ def audit_apk(apk_file: Path, aapt2: str, expected: dict,
     )
     if proc.returncode:
         raise ValueError("Android resource table could not be decoded by aapt2")
+    return proc.stdout
+
+
+def audit_apk(apk_file: Path, aapt2: str, expected: dict,
+              expected_ads: dict[str, str] | None = None) -> dict[str, str]:
+    output = read_apk_resources(apk_file, aapt2)
     if expected_ads is not None:
-        validate_ad_resources(parse_resources(proc.stdout, AD_RESOURCE_FIELDS), expected_ads)
-    return validate_firebase_resources(parse_resources(proc.stdout), expected)
+        validate_ad_resources(parse_resources(output, AD_RESOURCE_FIELDS), expected_ads)
+    return validate_firebase_resources(parse_resources(output), expected)
+
+
+def audit_live_android_oauth(apk_file: Path, aapt2: str, expected: dict,
+                             package: str, expected_signer: str) -> str:
+    """Run only in protected live acceptance; never use CI placeholders."""
+    raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "")
+    if not raw.strip():
+        raise ValueError("Firebase OAuth verification credentials unavailable")
+    try:
+        from google.auth.transport.requests import AuthorizedSession
+        from google.oauth2 import service_account
+
+        account = json.loads(raw)
+        credentials = service_account.Credentials.from_service_account_info(
+            account, scopes=["https://www.googleapis.com/auth/cloud-platform"],
+        )
+    except Exception:
+        raise ValueError("Firebase OAuth verification credentials invalid") from None
+
+    apksigner = Path(aapt2).resolve().with_name(
+        "apksigner.bat" if os.name == "nt" else "apksigner"
+    )
+    if not apksigner.is_file():
+        raise ValueError("apksigner unavailable beside the selected aapt2")
+    proc = subprocess.run(
+        [str(apksigner), "verify", "--print-certs", str(apk_file)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=120, check=False,
+    )
+    if proc.returncode:
+        raise ValueError("Play APK signature verification failed")
+    signers = parse_verified_signers(proc.stdout)
+    if expected_signer not in {sha256 for _, sha256 in signers}:
+        raise ValueError("APK signer does not match its Play signing-key group")
+    records = parse_resources(read_apk_resources(apk_file, aapt2))
+    validate_firebase_resources(records, expected)
+    web_client_id = records["web_client_id"][0][1]
+
+    project = quote(expected["projectId"], safe="")
+    app = quote(expected["appId"], safe="")
+    url = f"https://firebase.googleapis.com/v1beta1/projects/{project}/androidApps/{app}"
+    try:
+        with AuthorizedSession(credentials) as session:
+            certs = session.get(url + "/sha", timeout=30)
+            config = session.get(url + "/config", timeout=30)
+            certs.raise_for_status()
+            config.raise_for_status()
+            certificate_data = certs.json()
+            config_data = json.loads(base64.b64decode(
+                config.json()["configFileContents"], validate=True
+            ))
+    except Exception:
+        raise ValueError("live Firebase OAuth configuration could not be read") from None
+    for sha1, sha256 in sorted(signers):
+        validate_android_oauth(
+            config_data, certificate_data, package=package,
+            project_id=expected["projectId"], app_id=expected["appId"],
+            web_client_id=web_client_id, sha1=sha1, sha256=sha256,
+        )
+    return expected_signer
 
 
 def choose_universal(metadata: dict) -> str:
@@ -233,7 +303,8 @@ def signed_apk_media_url(base: str, download_id: str) -> str:
 
 
 def download_play_signed_apk(package: str, version_code: int, destination: Path,
-                             service_account: dict) -> None:
+                             service_account: dict, *, all_signers: bool = False
+                             ) -> tuple[dict, list[tuple[str | None, Path]]]:
     """Use GET-only Google Play API operations, with no stateful edits."""
     from google.auth.transport.requests import AuthorizedSession
     from google.oauth2 import service_account as google_service_account
@@ -247,21 +318,31 @@ def download_play_signed_apk(package: str, version_code: int, destination: Path,
     try:
         response = session.get(base, timeout=60)
         response.raise_for_status()
-        download_id = choose_universal(response.json())
-        response = session.get(
-            signed_apk_media_url(base, download_id),
-            timeout=180, stream=True,
-        )
-        response.raise_for_status()
-        length = 0
-        with destination.open("wb") as f:
-            for block in response.iter_content(chunk_size=1024 * 1024):
-                length += len(block)
-                if length > MAX_APK_BYTES:
-                    raise ValueError("downloaded APK exceeded the size cap")
-                f.write(block)
-        if length == 0:
-            raise ValueError("Google Play returned an empty APK")
+        metadata = response.json()
+        selections = select_signer_apks(metadata) if all_signers else [
+            (None, choose_universal(metadata))
+        ]
+        downloaded = []
+        for index, (expected_signer, download_id) in enumerate(selections):
+            path = destination if index == 0 else destination.with_name(
+                f"play-signed-{index}.apk"
+            )
+            with session.get(
+                signed_apk_media_url(base, download_id),
+                timeout=180, stream=True,
+            ) as response:
+                response.raise_for_status()
+                length = 0
+                with path.open("wb") as f:
+                    for block in response.iter_content(chunk_size=1024 * 1024):
+                        length += len(block)
+                        if length > MAX_APK_BYTES:
+                            raise ValueError("downloaded APK exceeded the size cap")
+                        f.write(block)
+                if length == 0:
+                    raise ValueError("Google Play returned an empty APK")
+            downloaded.append((expected_signer, path))
+        return metadata, downloaded
     finally:
         session.close()
 
@@ -299,8 +380,13 @@ def main(argv: list[str] | None = None) -> int:
                          help="Build-time app-versions.properties for the exact signed AAB")
     cli.add_argument("--apk", type=Path, help="Read-only offline APK audit; skips Play API")
     cli.add_argument("--aapt2", help="Path to Android build-tools aapt2")
+    cli.add_argument("--require-android-oauth", action="store_true",
+                     help="Require live Firebase registration for the exact Play APK signer")
     args = cli.parse_args(argv)
     try:
+        signer_digests = []
+        if args.require_android_oauth and args.apk:
+            raise ValueError("live Android OAuth acceptance requires Play API mode")
         catalog = read_flavors(ROOT / "buildSrc/src/main/kotlin/FlavorConfig.kt")
         if args.flavor not in catalog:
             raise ValueError("unknown flavor")
@@ -334,19 +420,34 @@ def main(argv: list[str] | None = None) -> int:
             account = load_service_account_value(credential)
             with tempfile.TemporaryDirectory(prefix="play-apk-audit-") as temp:
                 apk_file = Path(temp) / "play-signed.apk"
-                download_play_signed_apk(catalog[args.flavor].package_name,
-                                         version_code, apk_file, account)
-                result = audit_apk(apk_file, aapt2, expected[args.flavor], ads)
-                manifest = audit_manifest(
-                    apk_file, aapt2, package_name, version_code, min_sdk, target_sdk,
+                metadata, downloaded = download_play_signed_apk(
+                    package_name, version_code, apk_file, account,
+                    all_signers=args.require_android_oauth,
                 )
-                digest = apk_sha256(apk_file)
+                verified = set()
+                for signer, candidate in downloaded:
+                    result = audit_apk(candidate, aapt2, expected[args.flavor], ads)
+                    manifest = audit_manifest(
+                        candidate, aapt2, package_name, version_code, min_sdk, target_sdk,
+                    )
+                    candidate_digest = apk_sha256(candidate)
+                    if candidate == apk_file:
+                        digest = candidate_digest
+                    if args.require_android_oauth:
+                        verified.add(audit_live_android_oauth(
+                            candidate, aapt2, expected[args.flavor], package_name, signer,
+                        ))
+                        signer_digests.append(candidate_digest)
+                if args.require_android_oauth:
+                    validate_play_signer_groups(metadata, verified)
         # Do not print raw API-key / auth-token / Firebase secret values.
         print(json.dumps({"status": "PASS", "flavor": args.flavor,
                           "versionCode": version_code,
                           "apkSha256": digest, "firebaseResources": result,
                           "admobResources": {field: "verified" for field in ads},
-                          "manifest": manifest},
+                          "manifest": manifest,
+                          "androidOAuth": "verified" if args.require_android_oauth else "not checked",
+                          "oauthVerifiedApkSha256": signer_digests},
                          sort_keys=True))
         return 0
     except ValueError as error:

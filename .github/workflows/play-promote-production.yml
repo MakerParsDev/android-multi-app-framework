@@ -101,7 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           scripts/doppler-run.sh -- python3 scripts/ci/verify_play_generated_apk.py \
-            --flavor "$REQUESTED_FLAVOR" --version-code "$INTERNAL_CODE"
+            --flavor "$REQUESTED_FLAVOR" --version-code "$INTERNAL_CODE" --require-android-oauth
 
       - name: Preview or promote exact Internal version
         env:
