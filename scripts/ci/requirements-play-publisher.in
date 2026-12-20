@@ -1,5 +1,5 @@
 google-api-python-client==2.204.1
-google-auth==2.63.5
+google-auth==2.63.7
 idna>=3.22
 protobuf>=7.37.0
 certifi>=2026.11.20
@@ -7,4 +7,4 @@ certifi>=2026.11.20
 cryptography>=50.0.0
 # Security floors for the December 2026 OSV findings.
 pyasn1>=0.6.5
-urllib3>=2.8.0
+urllib3>=2.8.1
