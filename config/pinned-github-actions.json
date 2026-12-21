@@ -40,11 +40,11 @@
     "version": "v7.1.1"
   },
   "github/codeql-action": {
-    "sha": "819595899d1cfe1cc8699600736abce75d59edb3",
-    "version": "v4.39.6"
+    "sha": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",
+    "version": "v4.39.7"
   },
   "gradle/actions": {
-    "sha": "8da46b539cd8fe6ab27ca75128919a18d757604c",
-    "version": "v6.4.1"
+    "sha": "e8fca55a592a1b6a1217db26eec54c8faaf5aceb",
+    "version": "v6.5.0"
   }
 }
