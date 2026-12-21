@@ -37,13 +37,13 @@
     },
     {
       "coordinate": "ch.qos.logback:logback-core",
-      "version": "1.6.5",
-      "reason": "Keep Logback Core aligned with Classic 1.6.5 so Gradle build and lint tooling do not resolve mixed Logback family versions."
+      "version": "1.6.8",
+      "reason": "Keep Logback Core aligned with Classic 1.6.8 so Gradle build and lint tooling do not resolve mixed Logback family versions."
     },
     {
       "coordinate": "ch.qos.logback:logback-classic",
-      "version": "1.6.5",
-      "reason": "Include the CVE-2026-104721 MDCBasedDiscriminator path-traversal fix (incomplete in Classic 1.6.3) and keep Classic aligned with Core 1.6.5."
+      "version": "1.6.8",
+      "reason": "Include the CVE-2026-104721 MDCBasedDiscriminator path-traversal fix (incomplete in Classic 1.6.3) and keep Classic aligned with Core 1.6.8."
     },
     {
       "coordinate": "org.bitbucket.b_c:jose4j",
