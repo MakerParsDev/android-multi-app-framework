@@ -28,6 +28,7 @@ jobs:
         with:
           python-version: '3.13'
 
+      # firebase-tools 16 needs JDK 25 for the Firebase emulators
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
