@@ -16,7 +16,7 @@ buildscript {
     configurations.all {
         resolutionStrategy {
             // Force secure versions for Netty (HTTP/2 DoS, Request Smuggling, etc.)
-            val nettyVersion = "4.2.21.Final"
+            val nettyVersion = "4.2.22.Final"
             force("io.netty:netty-codec-http2:$nettyVersion")
             force("io.netty:netty-handler:$nettyVersion")
             force("io.netty:netty-codec-http:$nettyVersion")
@@ -33,8 +33,8 @@ buildscript {
             force("org.jdom:jdom2:2.0.6.1")
             force("org.bitbucket.b_c:jose4j:0.9.7")
             force("org.apache.commons:commons-lang3:3.18.0")
-            force("ch.qos.logback:logback-core:1.6.5")
-            force("ch.qos.logback:logback-classic:1.6.5")
+            force("ch.qos.logback:logback-core:1.6.8")
+            force("ch.qos.logback:logback-classic:1.6.8")
             force("org.apache.httpcomponents:httpclient:4.5.14")
             force("com.squareup.wire:wire-runtime:7.2.2")
             force("com.squareup.wire:wire-runtime-jvm:7.2.2")
