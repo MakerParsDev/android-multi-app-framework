@@ -1,52 +1,53 @@
 {
-    "name": "contentapp-notifications",
-    "description": "Timezone-aware notification system for ContentApp",
-    "scripts": {
-        "build": "tsc",
-        "build:watch": "tsc --watch",
-        "verify-env": "node scripts/verify-functions-env.mjs",
-        "test:reset-logic": "npm run build && node scripts/test-reset-logic.js",
-        "serve": "npm run build && firebase emulators:start --only functions --config ../firebase.json",
-        "shell": "npm run build && firebase functions:shell --config ../firebase.json",
-        "start": "npm run shell",
-        "deploy": "node ../../../scripts/ci/deploy_verified_side_project.mjs firebase-functions",
-        "logs": "firebase functions:log",
-        "typecheck": "tsc --noEmit",
-        "lint": "eslint src --max-warnings=0",
-        "test": "npm run build && node scripts/test-reset-logic.js && node --test test/*.test.mjs",
-        "verify": "npm run typecheck && npm run lint && npm test",
-        "predeploy": "npm run verify",
-        "build:metadata": "node scripts/write-build-metadata.mjs",
-        "prebuild": "npm run build:metadata",
-        "pretypecheck": "npm run build:metadata"
+  "name": "contentapp-notifications",
+  "description": "Timezone-aware notification system for ContentApp",
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "verify-env": "node scripts/verify-functions-env.mjs",
+    "test:reset-logic": "npm run build && node scripts/test-reset-logic.js",
+    "serve": "npm run build && firebase emulators:start --only functions --config ../firebase.json",
+    "shell": "npm run build && firebase functions:shell --config ../firebase.json",
+    "start": "npm run shell",
+    "deploy": "node ../../../scripts/ci/deploy_verified_side_project.mjs firebase-functions",
+    "logs": "firebase functions:log",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --max-warnings=0",
+    "test": "npm run build && node scripts/test-reset-logic.js && node --test test/*.test.mjs",
+    "verify": "npm run typecheck && npm run lint && npm test",
+    "predeploy": "npm run verify",
+    "build:metadata": "node scripts/write-build-metadata.mjs",
+    "prebuild": "npm run build:metadata",
+    "pretypecheck": "npm run build:metadata"
+  },
+  "engines": {
+    "node": "22"
+  },
+  "main": "lib/index.js",
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0",
+    "google-auth-library": "11.4.1",
+    "googleapis": "^191.0.0"
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.76.0"
+  },
+  "overrides": {
+    "brace-expansion": "^1.1.18",
+    "glob": "^10.4.5",
+    "minimatch": "11.0.25",
+    "rimraf": "^5.0.10",
+    "gaxios": "^7.1.4",
+    "uuid": "^11.1.1",
+    "js-yaml": "^4.3.2",
+    "qs": "^6.16.1",
+    "@istanbuljs/load-nyc-config": {
+      "js-yaml": "^3.15.2"
     },
-    "engines": {
-        "node": "22"
-    },
-    "main": "lib/index.js",
-    "dependencies": {
-        "firebase-admin": "^14.5.1",
-        "firebase-functions": "^7.4.0",
-        "google-auth-library": "11.4.1",
-        "googleapis": "^191.0.0"
-    },
-    "devDependencies": {
-        "eslint": "^10.17.0",
-        "typescript": "^5.7.0",
-        "typescript-eslint": "^8.76.0"
-    },
-    "overrides": {
-        "brace-expansion": "^1.1.18",
-        "glob": "^10.4.5",
-        "minimatch": "11.0.10",
-        "rimraf": "^5.0.10",
-        "gaxios": "^7.1.4",
-        "uuid": "^11.1.1",
-        "js-yaml": "^4.3.2",
-        "qs": "^6.16.1",
-        "@istanbuljs/load-nyc-config": {
-            "js-yaml": "^3.15.2"
-        }
-    },
-    "private": true
+    "@isaacs/nonrecursive-glob-match": "^1.1.11"
+  },
+  "private": true
 }

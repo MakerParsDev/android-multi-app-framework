@@ -39,6 +39,8 @@
     "sharp": "^0.35.5",
     "undici": "^7.29.0",
     "@grpc/grpc-js": "^1.14.5",
-    "minimatch": "11.0.10"
+    "minimatch": "11.0.25",
+    "@isaacs/nonrecursive-glob-match": "^1.1.11",
+    "ws": "^8.23.4"
   }
 }
